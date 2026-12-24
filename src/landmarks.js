@@ -173,11 +173,11 @@ export const LANDMARK_CONFIG = [
     name: '扎戛纳',
     zone: 'grass',
     model: '模型/扎戛纳.glb',
-    direction: [0.39435, 0.91602, -0.07347],
+    direction: [0.44415, -0.85926, 0.25377],
     scale: 0.552,
     yawDeg: 24,
     maxTriangles: 14000,
-    note: '移至绿地腹地（现为可见草坡内），四周树木间距充足',
+    note: '移至截图中央草坡腹地的开阔草地（无树处），四周树木间距充足',
   },
 ];
 

@@ -586,6 +586,7 @@ const land = results.landmarks;
 const landById = Object.fromEntries(land.entries.map((entry) => [entry.id, entry]));
 const dot3 = (a, b) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
 const annotatedA = [-0.31077, -0.68259, 0.66143];
+const grasslandBelly = [0.44415, -0.85926, 0.25377];
 const checks = {
   skySphereBackSide: results.renderInfo.config.skyDomeSide === 1,
   noFlatBackground: results.dom.skyDiv === false && results.dom.stageBackgroundImage === 'none' && results.dom.bodyBackgroundImage === 'none',
@@ -867,6 +868,19 @@ const checks = {
       m.desertMask < 0.05 &&
       m.riverEdgeGap > 0.1 &&
       m.nearestTreeAngle > m.footprintAngle + 0.04
+    );
+  })(),
+  zhaganaMovedToGrasslandBelly: (() => {
+    const z = landById['zhagana'];
+    const angleToBelly = Math.acos(
+      Math.min(1, Math.max(-1, dot3(z.direction, grasslandBelly))),
+    );
+    return (
+      angleToBelly < 0.02 &&
+      z.zone === 'grass' &&
+      z.desertMask < 0.05 &&
+      z.riverEdgeGap > 1 &&
+      z.treeClearance > 0.03
     );
   })(),
   whitePagodaHighlandAcrossRiver: (() => {
