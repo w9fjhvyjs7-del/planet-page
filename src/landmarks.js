@@ -3,6 +3,7 @@ import { GLTFLoader } from '../vendor/addons/loaders/GLTFLoader.js';
 import { MeshoptSimplifier } from '../vendor/addons/meshopt_simplifier.js';
 import { mergeGeometries, mergeVertices } from '../vendor/addons/utils/BufferGeometryUtils.js';
 import { nearestRiver, desertMask } from './terrain.js';
+import { LANDMARK_CONTENT } from './landmark-content.js';
 
 /**
  * 地标落位配置表（落位 + 点击建筑查看详情的配置来源）。
@@ -180,6 +181,14 @@ export const LANDMARK_CONFIG = [
     note: '本轮新增：最新截图下方黑圈内的无树草地；为避让树间距略缩',
   },
 ];
+
+// 把详情页图文内容并入地标配置（description / image 供点击建筑后的侧边面板读取）。
+for (const spec of LANDMARK_CONFIG) {
+  const content = LANDMARK_CONTENT[spec.id];
+  if (!content) continue;
+  if (!spec.description) spec.description = content.description;
+  if (!spec.image) spec.image = content.image;
+}
 
 export const LANDMARK_QUALITY = {
   compactTriangleFactor: 0.72, // 手机端的网格简化目标再收紧

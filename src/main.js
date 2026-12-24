@@ -87,6 +87,95 @@ const TUNING = {
 };
 window.WEIGUANG_PLANET_PARAMS = TUNING;
 
+/* ================================================================== */
+/* 四季系统 · 共享 uniform 与「朝上面积雪」材质注入                        */
+/* ================================================================== */
+
+const seasonUniforms = {
+  uSnowCover: { value: 0 },
+  uSeasonSpring: { value: 0 },
+  uSeasonSummer: { value: 1 },
+  uSeasonAutumn: { value: 0 },
+  uSeasonWinter: { value: 0 },
+  uLeafPresence: { value: 1 },
+  uRiverFreeze: { value: 0 },
+};
+
+// 统一用「世界法线 · 世界位置径向」判断朝上程度：草地 / 石砖 / 屋顶朝上的面冬季会先积雪。
+const SEASON_TOP_GLSL = [
+  'vec3 seasonWN = normal;',
+  '#ifdef USE_INSTANCING',
+  '  seasonWN = mat3(instanceMatrix) * seasonWN;',
+  '#endif',
+  'seasonWN = normalize(mat3(modelMatrix) * seasonWN);',
+  'vec4 seasonWP = vec4(transformed, 1.0);',
+  '#ifdef USE_INSTANCING',
+  '  seasonWP = instanceMatrix * seasonWP;',
+  '#endif',
+  'seasonWP = modelMatrix * seasonWP;',
+  'vSeasonTop = dot(seasonWN, normalize(seasonWP.xyz));',
+].join('\n');
+
+function seasonSnowFragment(strength = 0.94, topStart = 0.12, topEnd = 0.72) {
+  return [
+    '{',
+    `  float seasonSnowTop = smoothstep(${Number(topStart).toFixed(2)}, ${Number(topEnd).toFixed(2)}, vSeasonTop);`,
+    `  float seasonSnow = clamp(uSnowCover * seasonSnowTop * ${Number(strength).toFixed(2)}, 0.0, 0.94);`,
+    '  diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.93, 0.965, 1.0), seasonSnow);',
+    '}',
+  ].join('\n');
+}
+
+/**
+ * 给普通标准 / 兰伯特材质加上冬季朝上积雪（不适用于本身已自定义 onBeforeCompile 的材质）。
+ * 石径砖块、路边石、大石块、沙砾与地标模型共用这一入口。
+ * `groundTint` 用于建筑地基：按季节跟随草地变色，避免秋冬仍是一块亮绿圆斑。
+ */
+function installSeasonSnow(
+  material,
+  strength = 0.94,
+  { topStart = 0.12, topEnd = 0.72, groundTint = false } = {},
+) {
+  if (!material || material.userData?.seasonSnowInstalled) return material;
+  material.userData = material.userData || {};
+  material.userData.seasonSnowInstalled = true;
+  const previousCompile = material.onBeforeCompile;
+  const previousKey = material.customProgramCacheKey;
+  material.onBeforeCompile = (shader, rendererInstance) => {
+    if (typeof previousCompile === 'function') previousCompile(shader, rendererInstance);
+    shader.uniforms.uSnowCover = seasonUniforms.uSnowCover;
+    shader.vertexShader = shader.vertexShader
+      .replace('#include <common>', '#include <common>\nvarying float vSeasonTop;')
+      .replace('#include <begin_vertex>', `#include <begin_vertex>\n${SEASON_TOP_GLSL}`);
+    let fragmentCommon = 'uniform float uSnowCover;\nvarying float vSeasonTop;';
+    let fragmentColor = seasonSnowFragment(strength, topStart, topEnd);
+    if (groundTint) {
+      shader.uniforms.uSeasonSpring = seasonUniforms.uSeasonSpring;
+      shader.uniforms.uSeasonAutumn = seasonUniforms.uSeasonAutumn;
+      fragmentCommon += '\nuniform float uSeasonSpring;\nuniform float uSeasonAutumn;';
+      fragmentColor =
+        [
+          '{',
+          '  float seasonLum = dot(diffuseColor.rgb, vec3(0.299, 0.587, 0.114));',
+          '  vec3 springTint = mix(diffuseColor.rgb, vec3(0.56, 0.76, 0.34) * (0.62 + seasonLum * 1.12), 0.42 * uSeasonSpring);',
+          '  diffuseColor.rgb = mix(diffuseColor.rgb, springTint, 0.86);',
+          '  vec3 autumnTint = mix(diffuseColor.rgb, vec3(0.80, 0.63, 0.30) * (0.58 + seasonLum * 1.22), 0.64 * uSeasonAutumn);',
+          '  diffuseColor.rgb = mix(diffuseColor.rgb, autumnTint, 0.96);',
+          '}',
+        ].join('\n') +
+        '\n' +
+        fragmentColor;
+    }
+    shader.fragmentShader = shader.fragmentShader
+      .replace('#include <common>', `#include <common>\n${fragmentCommon}`)
+      .replace('#include <color_fragment>', `#include <color_fragment>\n${fragmentColor}`);
+  };
+  material.customProgramCacheKey = () =>
+    `${typeof previousKey === 'function' ? previousKey.call(material) : ''}-season-snow-v1`;
+  material.needsUpdate = true;
+  return material;
+}
+
 const PLANET_RADIUS = 2;
 const CAMERA_FOV = 35;
 const TAN_HALF_FOV = Math.tan(THREE.MathUtils.degToRad(CAMERA_FOV * 0.5));
@@ -585,9 +674,39 @@ planetMaterial.onBeforeCompile = (shader) => {
     '  }',
     '}',
   ].join('\n');
+  shader.uniforms.uSnowCover = seasonUniforms.uSnowCover;
+  shader.uniforms.uSeasonSpring = seasonUniforms.uSeasonSpring;
+  shader.uniforms.uSeasonAutumn = seasonUniforms.uSeasonAutumn;
+  const seasonTerrainChunk = [
+    '{',
+    '  vec3 seasonP = vPlanetPos;',
+    '  float seasonRedness = vColor.r - vColor.b;',
+    '  float seasonGrassMask = 1.0 - smoothstep(0.14, 0.34, seasonRedness);',
+    '  float seasonLum = dot(diffuseColor.rgb, vec3(0.299, 0.587, 0.114));',
+    '  vec3 springTint = mix(diffuseColor.rgb, vec3(0.56, 0.76, 0.34) * (0.62 + seasonLum * 1.12), 0.42 * uSeasonSpring);',
+    '  diffuseColor.rgb = mix(diffuseColor.rgb, springTint, seasonGrassMask * 0.86);',
+    '  vec3 autumnTint = mix(diffuseColor.rgb, vec3(0.80, 0.63, 0.30) * (0.58 + seasonLum * 1.22), 0.64 * uSeasonAutumn);',
+    '  diffuseColor.rgb = mix(diffuseColor.rgb, autumnTint, seasonGrassMask * 0.96);',
+    '  float snowPatch = planetNoise(seasonP * 7.5 + vec3(1.7, 4.2, 2.3));',
+    '  float snowFine = planetNoise(seasonP * 27.0 + vec3(5.1, 1.3, 8.2));',
+    '  float snowShade = smoothstep(0.28, 0.86, snowPatch * 0.72 + snowFine * 0.28);',
+    '  float snowGrass = mix(0.86, 1.0, snowShade);',
+    '  float snowSand = mix(0.16, 0.36, snowShade);',
+    '  float snowAmount = uSnowCover * mix(snowSand, snowGrass, seasonGrassMask);',
+    '  vec3 snowColor = mix(vec3(0.88, 0.93, 0.98), vec3(0.98, 0.99, 1.0), snowFine);',
+    '  diffuseColor.rgb = mix(diffuseColor.rgb, snowColor, clamp(snowAmount, 0.0, 0.95));',
+    '}',
+  ].join('\n');
   shader.fragmentShader = shader.fragmentShader
-    .replace('#include <common>', `#include <common>\n${noiseChunk}`)
-    .replace('#include <color_fragment>', `#include <color_fragment>\n${detailChunk}`);
+    .replace(
+      '#include <common>',
+      '#include <common>\nuniform float uSnowCover;\nuniform float uSeasonSpring;\nuniform float uSeasonAutumn;\n' +
+        noiseChunk,
+    )
+    .replace(
+      '#include <color_fragment>',
+      `#include <color_fragment>\n${detailChunk}\n${seasonTerrainChunk}`,
+    );
 };
 const planetMesh = new THREE.Mesh(buildPlanetGeometry(), planetMaterial);
 planetMesh.name = 'planet-ground';
@@ -877,6 +996,24 @@ const riverMaterial = new THREE.MeshPhysicalMaterial({
   emissiveIntensity: 0.54,
   emissiveMap: riverGlintMap,
 });
+// 冬季结冰：河水色相转为淡蓝白冰面，同时降低法线波动、提高粗糙度（参数在四季系统里过渡）。
+riverMaterial.onBeforeCompile = (shader) => {
+  shader.uniforms.uRiverFreeze = seasonUniforms.uRiverFreeze;
+  shader.fragmentShader = shader.fragmentShader
+    .replace('#include <common>', '#include <common>\nuniform float uRiverFreeze;')
+    .replace(
+      '#include <color_fragment>',
+      [
+        '#include <color_fragment>',
+        '{',
+        '  float seasonRiverLum = dot(diffuseColor.rgb, vec3(0.299, 0.587, 0.114));',
+        '  vec3 iceColor = mix(vec3(0.66, 0.82, 0.94), vec3(0.95, 0.985, 1.0), smoothstep(0.22, 0.86, seasonRiverLum));',
+        '  diffuseColor.rgb = mix(diffuseColor.rgb, iceColor, uRiverFreeze * 0.9);',
+        '}',
+      ].join('\n'),
+    );
+};
+riverMaterial.customProgramCacheKey = () => 'yellow-river-freeze-v1';
 const riverGeometry = buildRiverGeometry(riverField);
 const riverMesh = new THREE.Mesh(riverGeometry, riverMaterial);
 riverMesh.name = 'yellow-river';
@@ -1157,15 +1294,41 @@ function installWind(material, kind, isDepth = false) {
         '  float wTwistS = sin(wTwist);',
         '  transformed.xz = mat2(wTwistC, wTwistS, -wTwistS, wTwistC) * transformed.xz;',
         WIND_APPLY_GLSL,
+        '  float wLeafKeep = smoothstep(0.0, 0.06, uLeafPresence - fract(aWindPhase / 6.2831853));',
+        '  transformed *= wLeafKeep;',
       ].join('\n');
+    }
+
+    const hasSeasonSnow =
+      !isDepth && (kind === 'trunk' || kind === 'crown' || kind === 'leaf');
+    if (kind === 'leaf') {
+      decls += '\nuniform float uLeafPresence;';
+    }
+    if (hasSeasonSnow) {
+      decls += '\nvarying float vSeasonTop;';
+      body += `\n${SEASON_TOP_GLSL}`;
     }
 
     shader.vertexShader = shader.vertexShader
       .replace('#include <common>', `#include <common>\n${decls}`)
       .replace('#include <begin_vertex>', `#include <begin_vertex>\n${body}`);
+    if (kind === 'leaf') shader.uniforms.uLeafPresence = seasonUniforms.uLeafPresence;
+    if (hasSeasonSnow) {
+      const snowStrength = kind === 'crown' ? 0.95 : kind === 'leaf' ? 0.86 : 0.22;
+      shader.uniforms.uSnowCover = seasonUniforms.uSnowCover;
+      shader.fragmentShader = shader.fragmentShader
+        .replace(
+          '#include <common>',
+          '#include <common>\nuniform float uSnowCover;\nvarying float vSeasonTop;',
+        )
+        .replace(
+          '#include <color_fragment>',
+          `#include <color_fragment>\n${seasonSnowFragment(snowStrength)}`,
+        );
+    }
   };
   material.customProgramCacheKey = () =>
-    `planet-wind-${kind}-${isDepth ? 'depth' : 'surface'}-v1`;
+    `planet-wind-${kind}-${isDepth ? 'depth' : 'surface'}-v2`;
   material.needsUpdate = true;
   return material;
 }
@@ -1737,6 +1900,7 @@ function buildStonePathMeshes() {
     polygonOffsetFactor: -1,
     polygonOffsetUnits: -1,
   });
+  installSeasonSnow(baseMaterial, 0.9);
   const baseMesh = new THREE.Mesh(baseGeometry, baseMaterial);
   baseMesh.name = 'stone-path-base';
   baseMesh.receiveShadow = true;
@@ -2143,6 +2307,7 @@ function buildStonePathMeshes() {
     metalness: 0,
     flatShading: true,
   });
+  installSeasonSnow(brickMaterial, 0.92);
   const brickMesh = makeInstancedMesh(
     createStoneBrickGeometry(),
     brickMaterial,
@@ -2158,6 +2323,7 @@ function buildStonePathMeshes() {
     metalness: 0,
     flatShading: true,
   });
+  installSeasonSnow(edgeMaterial, 0.88);
   const edgeMesh = makeInstancedMesh(
     new THREE.DodecahedronGeometry(1, 0),
     edgeMaterial,
@@ -2173,6 +2339,7 @@ function buildStonePathMeshes() {
     metalness: 0,
     flatShading: true,
   });
+  installSeasonSnow(boulderMaterial, 0.95);
   const boulderMesh = makeInstancedMesh(
     new THREE.DodecahedronGeometry(1, 0),
     boulderMaterial,
@@ -2397,6 +2564,7 @@ function buildTrees() {
       top: rangeTop,
       radius: rangeRadius,
       localAnchor: anchor.clone(),
+      type,
     });
 
     const trunkTotalHeight = trunkHeight + 0.06;
@@ -2950,6 +3118,7 @@ const pebbleMaterial = new THREE.MeshStandardMaterial({
   metalness: 0,
   flatShading: true,
 });
+installSeasonSnow(pebbleMaterial, 0.6);
 const pebbleMesh = makeInstancedMesh(
   new THREE.DodecahedronGeometry(1, 0),
   pebbleMaterial,
@@ -4261,6 +4430,761 @@ function monitorPerformance(dt) {
   }
 }
 
+/* ================================================================== */
+/* 四季系统：春 / 夏 / 秋 / 冬，2.4s 平滑过渡、自动轮播与分季节视觉         */
+/* ================================================================== */
+
+const SEASON_ORDER = ['spring', 'summer', 'autumn', 'winter'];
+const SEASON_TRANSITION_SECONDS = 2.4;
+const SEASON_AUTO_INTERVAL = 12;
+const SEASON_LABELS = { spring: '春天', summer: '夏天', autumn: '秋天', winter: '冬天' };
+
+const SEASON_PRESETS = {
+  spring: {
+    weights: [1, 0, 0, 0],
+    skyBottom: new THREE.Color('#fff7ef'),
+    skyMid: new THREE.Color('#d8effc'),
+    skyTop: new THREE.Color('#85c6ef'),
+    skyWarm: new THREE.Color('#ffe0d0'),
+    skyGlow: new THREE.Color('#fff7e4'),
+    atmoTop: new THREE.Color('#7dc7f1'),
+    atmoBottom: new THREE.Color('#d6eef9'),
+    fogColor: new THREE.Color('#e2f1f7'),
+    fogDensity: 0.022,
+    exposure: 1.04,
+    hemiSky: new THREE.Color('#eef4ff'),
+    hemiGround: new THREE.Color('#ffe4cc'),
+    hemiIntensity: 1.64,
+    sunColor: new THREE.Color('#ffd9a8'),
+    sunIntensity: 2.68,
+    fillColor: new THREE.Color('#ffeade'),
+    fillIntensity: 0.56,
+    cloud: new THREE.Color('#ffffff'),
+    surfaceCloud: new THREE.Color('#fbfdff'),
+    snow: 0,
+    freeze: 0,
+    bloom: 1.04,
+    leafPresence: 1,
+  },
+  summer: {
+    weights: [0, 1, 0, 0],
+    skyBottom: new THREE.Color('#fffdf8'),
+    skyMid: new THREE.Color('#d6eefb'),
+    skyTop: new THREE.Color('#82c2ef'),
+    skyWarm: new THREE.Color('#ffe5cf'),
+    skyGlow: new THREE.Color('#fff8e8'),
+    atmoTop: new THREE.Color('#76c3f2'),
+    atmoBottom: new THREE.Color('#cbe8f8'),
+    fogColor: new THREE.Color('#d7ecfa'),
+    fogDensity: 0.024,
+    exposure: 1.02,
+    hemiSky: new THREE.Color('#e7f1ff'),
+    hemiGround: new THREE.Color('#ffe2b5'),
+    hemiIntensity: 1.62,
+    sunColor: new THREE.Color('#ffd6a6'),
+    sunIntensity: 2.75,
+    fillColor: new THREE.Color('#ffe9cf'),
+    fillIntensity: 0.55,
+    cloud: new THREE.Color('#ffffff'),
+    surfaceCloud: new THREE.Color('#f7fbff'),
+    snow: 0,
+    freeze: 0,
+    bloom: 1,
+    leafPresence: 1,
+  },
+  autumn: {
+    weights: [0, 0, 1, 0],
+    skyBottom: new THREE.Color('#fff2dc'),
+    skyMid: new THREE.Color('#f1e0c7'),
+    skyTop: new THREE.Color('#8fb6d8'),
+    skyWarm: new THREE.Color('#ffcc94'),
+    skyGlow: new THREE.Color('#ffe2b5'),
+    atmoTop: new THREE.Color('#8fb3d2'),
+    atmoBottom: new THREE.Color('#f2d9b8'),
+    fogColor: new THREE.Color('#eadfce'),
+    fogDensity: 0.026,
+    exposure: 1.0,
+    hemiSky: new THREE.Color('#fff1dd'),
+    hemiGround: new THREE.Color('#d6a66e'),
+    hemiIntensity: 1.55,
+    sunColor: new THREE.Color('#ffb877'),
+    sunIntensity: 2.52,
+    fillColor: new THREE.Color('#ffd9b5'),
+    fillIntensity: 0.5,
+    cloud: new THREE.Color('#fff2e2'),
+    surfaceCloud: new THREE.Color('#fff4e6'),
+    snow: 0,
+    freeze: 0.1,
+    bloom: 0.52,
+    leafPresence: 0.8,
+  },
+  winter: {
+    weights: [0, 0, 0, 1],
+    skyBottom: new THREE.Color('#e9f2f8'),
+    skyMid: new THREE.Color('#bcd2e6'),
+    skyTop: new THREE.Color('#7f9fc2'),
+    skyWarm: new THREE.Color('#f1e6da'),
+    skyGlow: new THREE.Color('#fffaf0'),
+    atmoTop: new THREE.Color('#8fb0cf'),
+    atmoBottom: new THREE.Color('#d6e6f2'),
+    fogColor: new THREE.Color('#dbe8f2'),
+    fogDensity: 0.027,
+    exposure: 1.02,
+    hemiSky: new THREE.Color('#e3efff'),
+    hemiGround: new THREE.Color('#c2d2de'),
+    hemiIntensity: 1.58,
+    sunColor: new THREE.Color('#fff0dd'),
+    sunIntensity: 2.5,
+    fillColor: new THREE.Color('#cfe1ff'),
+    fillIntensity: 0.46,
+    cloud: new THREE.Color('#e4edf6'),
+    surfaceCloud: new THREE.Color('#edf3f9'),
+    snow: 1,
+    freeze: 1,
+    bloom: 0,
+    leafPresence: 0.26,
+  },
+};
+
+function cloneSeasonParams(source) {
+  const out = {};
+  for (const key of Object.keys(source)) {
+    const value = source[key];
+    if (value && value.isColor) out[key] = value.clone();
+    else if (Array.isArray(value)) out[key] = value.slice();
+    else out[key] = value;
+  }
+  return out;
+}
+
+function lerpSeasonParams(from, to, k, out) {
+  for (const key of Object.keys(to)) {
+    const b = to[key];
+    const a = from[key];
+    if (b && b.isColor) {
+      if (!out[key] || !out[key].isColor) out[key] = b.clone();
+      out[key].copy(a).lerp(b, k);
+    } else if (Array.isArray(b)) {
+      if (!Array.isArray(out[key])) out[key] = b.slice();
+      for (let i = 0; i < b.length; i += 1) out[key][i] = a[i] + (b[i] - a[i]) * k;
+    } else {
+      out[key] = a + (b - a) * k;
+    }
+  }
+  return out;
+}
+
+function seasonHash01(n) {
+  const s = Math.sin(n * 127.1 + 311.7) * 43758.5453;
+  return s - Math.floor(s);
+}
+
+function resolveSeasonByMonth() {
+  const month = new Date().getMonth() + 1;
+  if (month >= 3 && month <= 5) return 'spring';
+  if (month >= 6 && month <= 8) return 'summer';
+  if (month >= 9 && month <= 11) return 'autumn';
+  return 'winter';
+}
+
+/* ---- 树木 / 草地 / 花朵的季节颜色与形态（只预计算一次） ---- */
+
+function writeSeasonColor(target, itemIndex, seasonIndex, color) {
+  const offset = (itemIndex * 4 + seasonIndex) * 3;
+  target[offset] = color.r;
+  target[offset + 1] = color.g;
+  target[offset + 2] = color.b;
+}
+
+const seasonCrownColors = new Float32Array(treeBatches.clusters.length * 4 * 3);
+const seasonLeafColors = new Float32Array(treeBatches.leaves.length * 4 * 3);
+
+for (let t = 0; t < treeRanges.length; t += 1) {
+  const range = treeRanges[t];
+  const type = range.type || 'round';
+  const h = seasonHash01(t + 1);
+  const h2 = seasonHash01(t + 41.7);
+  let blossomHex = null;
+  if (type !== 'pine' && h < 0.36) blossomHex = h2 < 0.5 ? '#f5b9c9' : '#f8dbe0';
+  const blossomColor = blossomHex ? new THREE.Color(blossomHex) : null;
+  const springGreen = new THREE.Color('#9ccf63');
+
+  let autumnHex;
+  if (type === 'pine') autumnHex = h < 0.28 ? '#9a7c42' : '#4f7b57';
+  else if (type === 'slender') autumnHex = h < 0.44 ? '#e7b34e' : h < 0.78 ? '#de8f3a' : '#d36e35';
+  else if (h > 0.9) autumnHex = '#7d9f55';
+  else autumnHex = h < 0.34 ? '#e8b34c' : h < 0.62 ? '#de8a3a' : h < 0.85 ? '#cf6638' : '#bb4c36';
+  const autumnTarget = new THREE.Color(autumnHex);
+  const winterTarget = new THREE.Color(type === 'pine' ? '#6f8f87' : '#a7b2a5');
+  const winterMix = type === 'pine' ? 0.46 : 0.64;
+
+  for (let i = range.clusterStart; i < range.clusterEnd; i += 1) {
+    const base = treeBatches.clusters[i].color;
+    const lum = base.r * 0.299 + base.g * 0.587 + base.b * 0.114;
+    const variation = 0.88 + seasonHash01(i * 3.171 + 7.7) * 0.24;
+    const springCol = base
+      .clone()
+      .lerp(blossomColor || springGreen, blossomColor ? 0.58 : 0.36)
+      .multiplyScalar(1.07);
+    const autumnCol = autumnTarget
+      .clone()
+      .multiplyScalar(clamp(0.72 + lum * 0.62, 0.72, 1.08) * variation);
+    const winterCol = base.clone().lerp(winterTarget, winterMix).multiplyScalar(0.95);
+    writeSeasonColor(seasonCrownColors, i, 0, springCol);
+    writeSeasonColor(seasonCrownColors, i, 1, base);
+    writeSeasonColor(seasonCrownColors, i, 2, autumnCol);
+    writeSeasonColor(seasonCrownColors, i, 3, winterCol);
+  }
+
+  for (let i = range.leafStart; i < range.leafEnd; i += 1) {
+    const base = treeBatches.leaves[i].color;
+    const lum = base.r * 0.299 + base.g * 0.587 + base.b * 0.114;
+    const variation = 0.9 + seasonHash01(i * 2.713 + 19.3) * 0.22;
+    const springCol = base
+      .clone()
+      .lerp(blossomColor || springGreen, blossomColor ? 0.78 : 0.42)
+      .multiplyScalar(1.08);
+    const autumnCol = autumnTarget
+      .clone()
+      .multiplyScalar(clamp(0.74 + lum * 0.64, 0.74, 1.1) * variation);
+    const winterCol = base.clone().lerp(winterTarget, winterMix).multiplyScalar(0.94);
+    writeSeasonColor(seasonLeafColors, i, 0, springCol);
+    writeSeasonColor(seasonLeafColors, i, 1, base);
+    writeSeasonColor(seasonLeafColors, i, 2, autumnCol);
+    writeSeasonColor(seasonLeafColors, i, 3, winterCol);
+  }
+}
+
+const seasonGrassColors = new Float32Array(grassItems.length * 4 * 3);
+{
+  const springTarget = new THREE.Color('#a8cf64');
+  const autumnTarget = new THREE.Color('#c7a458');
+  const winterTarget = new THREE.Color('#d7e1d4');
+  for (let i = 0; i < grassItems.length; i += 1) {
+    const base = grassItems[i].color;
+    const springCol = base.clone().lerp(springTarget, 0.42).multiplyScalar(1.08);
+    const autumnCol = base
+      .clone()
+      .lerp(autumnTarget, 0.7)
+      .multiplyScalar(0.94 + seasonHash01(i * 1.37) * 0.14);
+    const winterCol = base.clone().lerp(winterTarget, 0.68).multiplyScalar(0.98);
+    writeSeasonColor(seasonGrassColors, i, 0, springCol);
+    writeSeasonColor(seasonGrassColors, i, 1, base);
+    writeSeasonColor(seasonGrassColors, i, 2, autumnCol);
+    writeSeasonColor(seasonGrassColors, i, 3, winterCol);
+  }
+}
+
+function applySeasonInstanceColorBuffer(attribute, precomputed, count, w) {
+  if (!attribute) return;
+  const out = attribute.array;
+  const w0 = w[0];
+  const w1 = w[1];
+  const w2 = w[2];
+  const w3 = w[3];
+  for (let i = 0; i < count; i += 1) {
+    const o = i * 3;
+    const p = i * 12;
+    out[o] = precomputed[p] * w0 + precomputed[p + 3] * w1 + precomputed[p + 6] * w2 + precomputed[p + 9] * w3;
+    out[o + 1] =
+      precomputed[p + 1] * w0 + precomputed[p + 4] * w1 + precomputed[p + 7] * w2 + precomputed[p + 10] * w3;
+    out[o + 2] =
+      precomputed[p + 2] * w0 + precomputed[p + 5] * w1 + precomputed[p + 8] * w2 + precomputed[p + 11] * w3;
+  }
+  attribute.needsUpdate = true;
+}
+
+function applyTreeSeasonColors(w) {
+  applySeasonInstanceColorBuffer(
+    crownMesh.instanceColor,
+    seasonCrownColors,
+    treeBatches.clusters.length,
+    w,
+  );
+  applySeasonInstanceColorBuffer(
+    leafCardMesh.instanceColor,
+    seasonLeafColors,
+    treeBatches.leaves.length,
+    w,
+  );
+}
+
+function applyGrassSeasonColors(w) {
+  applySeasonInstanceColorBuffer(
+    grassMesh.instanceColor,
+    seasonGrassColors,
+    grassItems.length,
+    w,
+  );
+}
+
+const flowerBaseMatrices = {
+  petal: flowerPetalItems.map((item) => item.matrix.clone()),
+  center: flowerCenterItems.map((item) => item.matrix.clone()),
+  stem: flowerStemItems.map((item) => item.matrix.clone()),
+};
+const flowerAutumnTint = new THREE.Color('#d8b48c');
+const flowerWinterTint = new THREE.Color('#dfe7dc');
+const flowerSeasonColors = new Float32Array(flowerPetalItems.length * 4 * 3);
+for (let i = 0; i < flowerPetalItems.length; i += 1) {
+  const base = flowerPetalItems[i].color;
+  writeSeasonColor(flowerSeasonColors, i, 0, base.clone().multiplyScalar(1.04));
+  writeSeasonColor(flowerSeasonColors, i, 1, base);
+  writeSeasonColor(flowerSeasonColors, i, 2, base.clone().lerp(flowerAutumnTint, 0.5).multiplyScalar(0.94));
+  writeSeasonColor(flowerSeasonColors, i, 3, base.clone().lerp(flowerWinterTint, 0.7));
+}
+const _flowerMatrix = new THREE.Matrix4();
+
+function applyFlowerSeason(w, bloom) {
+  const petalCount = flowerPetalItems.length;
+  const scale = clamp(bloom, 0.0001, 1.08);
+  for (let i = 0; i < petalCount; i += 1) {
+    for (const [mesh, baseMatrices] of [
+      [flowerPetalMesh, flowerBaseMatrices.petal],
+      [flowerCenterMesh, flowerBaseMatrices.center],
+      [flowerStemMesh, flowerBaseMatrices.stem],
+    ]) {
+      _flowerMatrix.copy(baseMatrices[i]);
+      const e = _flowerMatrix.elements;
+      e[0] *= scale;
+      e[1] *= scale;
+      e[2] *= scale;
+      e[4] *= scale;
+      e[5] *= scale;
+      e[6] *= scale;
+      e[8] *= scale;
+      e[9] *= scale;
+      e[10] *= scale;
+      mesh.setMatrixAt(i, _flowerMatrix);
+    }
+  }
+  for (const mesh of [flowerPetalMesh, flowerCenterMesh, flowerStemMesh]) {
+    mesh.instanceMatrix.needsUpdate = true;
+    mesh.visible = scale > 0.02;
+  }
+  const petalColorAttr = flowerPetalMesh.instanceColor;
+  if (petalColorAttr) {
+    const out = petalColorAttr.array;
+    const w0 = w[0];
+    const w1 = w[1];
+    const w2 = w[2];
+    const w3 = w[3];
+    for (let i = 0; i < petalCount; i += 1) {
+      const o = i * 3;
+      const p = i * 12;
+      out[o] = flowerSeasonColors[p] * w0 + flowerSeasonColors[p + 3] * w1 + flowerSeasonColors[p + 6] * w2 + flowerSeasonColors[p + 9] * w3;
+      out[o + 1] =
+        flowerSeasonColors[p + 1] * w0 + flowerSeasonColors[p + 4] * w1 + flowerSeasonColors[p + 7] * w2 + flowerSeasonColors[p + 10] * w3;
+      out[o + 2] =
+        flowerSeasonColors[p + 2] * w0 + flowerSeasonColors[p + 5] * w1 + flowerSeasonColors[p + 8] * w2 + flowerSeasonColors[p + 11] * w3;
+    }
+    petalColorAttr.needsUpdate = true;
+  }
+}
+
+/* ---- 飘落粒子：春花瓣 / 秋落叶 / 冬雪花 ---- */
+
+const seasonParticleMaterialUniforms = {
+  uHeightScale: { value: 900 },
+};
+const _seasonParticleColors = {
+  petals: ['#ffd6e4', '#ffecf2', '#ffc2d6', '#fff7fa'].map((hex) => new THREE.Color(hex)),
+  leaves: ['#e7a43f', '#dc8b35', '#ca6437', '#efc568', '#b95732'].map((hex) => new THREE.Color(hex)),
+  snow: ['#ffffff', '#f2f8ff', '#e6f1fb'].map((hex) => new THREE.Color(hex)),
+};
+
+function createSeasonParticleLayer({
+  count,
+  colors,
+  shape,
+  altitudeMin,
+  altitudeMax,
+  speedMin,
+  speedMax,
+  driftMin,
+  driftMax,
+  sizeMin,
+  sizeMax,
+  seed,
+}) {
+  const layerRng = createRng(seed);
+  const positions = new Float32Array(count * 3);
+  const sizes = new Float32Array(count);
+  const colorAttr = new Float32Array(count * 3);
+  const seeds = [];
+  for (let i = 0; i < count; i += 1) {
+    const dir = randomUnitDirection(layerRng);
+    const helper = Math.abs(dir.y) < 0.92 ? UP : X_AXIS;
+    const tA = new THREE.Vector3().crossVectors(dir, helper).normalize();
+    const tB = new THREE.Vector3().crossVectors(dir, tA).normalize();
+    const color = colors[Math.floor(layerRng() * colors.length)];
+    const seedItem = {
+      dir,
+      tA,
+      tB,
+      surfaceRadius: PLANET_RADIUS + terrainHeightAt(dir) + 0.05,
+      altitude: altitudeMin + layerRng() * (altitudeMax - altitudeMin),
+      phase: layerRng(),
+      speed: speedMin + layerRng() * (speedMax - speedMin),
+      drift: driftMin + layerRng() * (driftMax - driftMin),
+      swirl: 0.16 + layerRng() * 0.38,
+      size: sizeMin + layerRng() * (sizeMax - sizeMin),
+    };
+    seeds.push(seedItem);
+    const r = seedItem.surfaceRadius + seedItem.altitude;
+    positions[i * 3] = dir.x * r;
+    positions[i * 3 + 1] = dir.y * r;
+    positions[i * 3 + 2] = dir.z * r;
+    sizes[i] = seedItem.size;
+    colorAttr[i * 3] = color.r;
+    colorAttr[i * 3 + 1] = color.g;
+    colorAttr[i * 3 + 2] = color.b;
+  }
+  const geometry = new THREE.BufferGeometry();
+  geometry.setAttribute('position', new THREE.BufferAttribute(positions, 3));
+  geometry.setAttribute('aSize', new THREE.BufferAttribute(sizes, 1));
+  geometry.setAttribute('aColor', new THREE.BufferAttribute(colorAttr, 3));
+  const material = new THREE.ShaderMaterial({
+    transparent: true,
+    depthWrite: false,
+    depthTest: true,
+    fog: false,
+    uniforms: {
+      uHeightScale: seasonParticleMaterialUniforms.uHeightScale,
+      uOpacity: { value: 0 },
+      uShape: { value: shape },
+      uTime: { value: 0 },
+    },
+    vertexShader: [
+      'attribute float aSize;',
+      'attribute vec3 aColor;',
+      'uniform float uHeightScale;',
+      'varying vec3 vSeasonParticleColor;',
+      'void main() {',
+      '  vec4 mvPosition = modelViewMatrix * vec4(position, 1.0);',
+      '  gl_Position = projectionMatrix * mvPosition;',
+      '  gl_PointSize = clamp(aSize * uHeightScale / max(0.1, -mvPosition.z), 1.2, 18.0);',
+      '  vSeasonParticleColor = aColor;',
+      '}',
+    ].join('\n'),
+    fragmentShader: [
+      'uniform float uOpacity;',
+      'uniform float uShape;',
+      'varying vec3 vSeasonParticleColor;',
+      'void main() {',
+      '  vec2 p = gl_PointCoord - 0.5;',
+      '  float dist;',
+      '  if (uShape < 0.5) {',
+      '    dist = length(p);',
+      '  } else if (uShape < 1.5) {',
+      '    vec2 q = vec2(p.x * 0.82 + p.y * 0.82, -p.x * 0.82 + p.y * 0.82);',
+      '    dist = length(vec2(q.x * 1.35, q.y * 0.82));',
+      '  } else {',
+      '    vec2 q = vec2(p.x * 0.82 - p.y * 0.82, p.x * 0.82 + p.y * 0.82);',
+      '    dist = length(vec2(q.x * 1.62, q.y * 0.72));',
+      '  }',
+      '  float alpha = smoothstep(0.5, 0.24, dist) * uOpacity;',
+      '  if (alpha < 0.01) discard;',
+      '  gl_FragColor = vec4(vSeasonParticleColor, alpha);',
+      '  #include <colorspace_fragment>',
+      '}',
+    ].join('\n'),
+  });
+  const points = new THREE.Points(geometry, material);
+  points.name = `season-particles-${shape}-${seed.toString(16)}`;
+  points.frustumCulled = false;
+  points.renderOrder = 4;
+  points.visible = false;
+  planetRoot.add(points);
+  return { points, material, positions, seeds, positionAttr: geometry.getAttribute('position') };
+}
+
+const seasonParticles = {
+  petals: createSeasonParticleLayer({
+    count: compact ? 60 : 96,
+    colors: _seasonParticleColors.petals,
+    shape: 1,
+    altitudeMin: 0.25,
+    altitudeMax: 1.0,
+    speedMin: 0.035,
+    speedMax: 0.075,
+    driftMin: 0.14,
+    driftMax: 0.4,
+    sizeMin: 0.06,
+    sizeMax: 0.11,
+    seed: 0x5e9501,
+  }),
+  leaves: createSeasonParticleLayer({
+    count: compact ? 70 : 112,
+    colors: _seasonParticleColors.leaves,
+    shape: 2,
+    altitudeMin: 0.18,
+    altitudeMax: 0.95,
+    speedMin: 0.075,
+    speedMax: 0.14,
+    driftMin: 0.12,
+    driftMax: 0.36,
+    sizeMin: 0.075,
+    sizeMax: 0.14,
+    seed: 0x1eaf11,
+  }),
+  snow: createSeasonParticleLayer({
+    count: compact ? 100 : 176,
+    colors: _seasonParticleColors.snow,
+    shape: 0,
+    altitudeMin: 0.3,
+    altitudeMax: 1.25,
+    speedMin: 0.07,
+    speedMax: 0.125,
+    driftMin: 0.1,
+    driftMax: 0.32,
+    sizeMin: 0.042,
+    sizeMax: 0.09,
+    seed: 0x5a0f1a,
+  }),
+};
+
+function updateSeasonParticleLayer(layer, time, opacity) {
+  const visible = opacity > 0.015;
+  layer.points.visible = visible;
+  layer.material.uniforms.uOpacity.value = opacity;
+  if (!visible) return;
+  const positions = layer.positions;
+  for (let i = 0; i < layer.seeds.length; i += 1) {
+    const s = layer.seeds[i];
+    const cycle = ((time * s.speed + s.phase) % 1 + 1) % 1;
+    const altitude = 0.05 + s.altitude * Math.pow(1 - cycle, 0.82);
+    const radius = s.surfaceRadius + altitude;
+    const angle = time * s.swirl * 1.7 + s.phase * TAU;
+    const drift = s.drift * (0.42 + 0.58 * (1 - cycle));
+    const dx = Math.cos(angle) * drift;
+    const dy = Math.sin(angle * 0.83 + s.phase * 4.7) * drift * 0.72;
+    positions[i * 3] = s.dir.x * radius + s.tA.x * dx + s.tB.x * dy;
+    positions[i * 3 + 1] = s.dir.y * radius + s.tA.y * dx + s.tB.y * dy;
+    positions[i * 3 + 2] = s.dir.z * radius + s.tA.z * dx + s.tB.z * dy;
+  }
+  layer.positionAttr.needsUpdate = true;
+  layer.material.uniforms.uTime.value = time;
+}
+
+function updateSeasonParticles(time, weights) {
+  seasonParticleMaterialUniforms.uHeightScale.value =
+    renderer.domElement.height / (2 * TAN_HALF_FOV);
+  updateSeasonParticleLayer(seasonParticles.petals, time, weights[0] * 0.95);
+  updateSeasonParticleLayer(seasonParticles.leaves, time, weights[2] * 0.95);
+  updateSeasonParticleLayer(seasonParticles.snow, time, weights[3] * 0.95);
+}
+
+/* ---- 地标冬季屋顶积雪（等模型异步加载完成后再注入） ---- */
+
+let landmarkSnowInstalled = false;
+const landmarkSnowMaterials = new Set();
+function installLandmarksSeasonSnowOnce() {
+  if (landmarkSnowInstalled) return;
+  const landmarkState = landmarkSystem.getState?.();
+  if (!landmarkState?.ready) return;
+  const zoneById = new Map((landmarkState.entries || []).map((entry) => [entry.id, entry.zone]));
+  landmarkSystem.root.traverse((object) => {
+    if (!object.isMesh) return;
+    const isFoundation = Boolean(object.name && object.name.startsWith('foundation:'));
+    const foundationZone = isFoundation
+      ? zoneById.get(object.name.slice('foundation:'.length))
+      : null;
+    const materials = Array.isArray(object.material) ? object.material : [object.material];
+    for (const material of materials) {
+      if (!material || landmarkSnowMaterials.has(material)) continue;
+      if (!material.isMeshStandardMaterial && !material.isMeshLambertMaterial) continue;
+      if (material.userData?.seasonSnowInstalled) continue;
+      if (isFoundation) {
+        const isDesertZone = foundationZone === 'desert' || foundationZone === 'desert-edge';
+        installSeasonSnow(material, isDesertZone ? 0.6 : 0.84, {
+          topStart: -2.0,
+          topEnd: -1.2,
+          groundTint: !isDesertZone,
+        });
+      } else {
+        installSeasonSnow(material, 0.9);
+      }
+      landmarkSnowMaterials.add(material);
+    }
+  });
+  landmarkSnowInstalled = true;
+}
+
+/* ---- 季节运行时状态、UI 与整体应用 ---- */
+
+const seasonState = {
+  current: 'summer',
+  auto: false,
+  autoTimer: 0,
+  transition: null,
+  dirty: true,
+  params: cloneSeasonParams(SEASON_PRESETS.summer),
+  riverFlowTime: 0,
+};
+
+const seasonButtons = Array.from(document.querySelectorAll('[data-season]'));
+const seasonAutoButton = document.querySelector('[data-season-auto]');
+
+function syncSeasonUI() {
+  for (const button of seasonButtons) {
+    const active = button.dataset.season === seasonState.current;
+    button.classList.toggle('is-active', active);
+    button.setAttribute('aria-pressed', active ? 'true' : 'false');
+  }
+  if (seasonAutoButton) {
+    seasonAutoButton.classList.toggle('is-active', seasonState.auto);
+    seasonAutoButton.setAttribute('aria-pressed', seasonState.auto ? 'true' : 'false');
+  }
+}
+
+const _riverEmissiveBase = new THREE.Color('#ffe5a0');
+const _riverEmissiveIce = new THREE.Color('#cfe6ff');
+const _seasonRiverRoughnessBase = 0.2;
+const _seasonRiverRoughnessIce = 0.58;
+const _seasonRiverNormalBase = 1.5;
+const _seasonRiverNormalIce = 0.34;
+const _seasonRiverClearcoatNormalBase = 0.7;
+const _seasonRiverClearcoatNormalIce = 0.16;
+
+function applySeasonVisuals() {
+  const p = seasonState.params;
+  const w = p.weights;
+  seasonUniforms.uSnowCover.value = clamp(p.snow, 0, 1);
+  seasonUniforms.uSeasonSpring.value = w[0];
+  seasonUniforms.uSeasonSummer.value = w[1];
+  seasonUniforms.uSeasonAutumn.value = w[2];
+  seasonUniforms.uSeasonWinter.value = w[3];
+  seasonUniforms.uLeafPresence.value = clamp(p.leafPresence, 0, 1);
+  const freeze = clamp(p.freeze, 0, 1);
+  seasonUniforms.uRiverFreeze.value = freeze;
+
+  skyMaterial.uniforms.uColorBottom.value.copy(p.skyBottom);
+  skyMaterial.uniforms.uColorMid.value.copy(p.skyMid);
+  skyMaterial.uniforms.uColorTop.value.copy(p.skyTop);
+  skyMaterial.uniforms.uWarm.value.copy(p.skyWarm);
+  skyMaterial.uniforms.uGlow.value.copy(p.skyGlow);
+  atmosphereMaterial.uniforms.uTop.value.copy(p.atmoTop);
+  atmosphereMaterial.uniforms.uBottom.value.copy(p.atmoBottom);
+
+  scene.fog.color.copy(p.fogColor);
+  scene.fog.density = p.fogDensity;
+  renderer.toneMappingExposure = p.exposure;
+
+  hemisphereLight.color.copy(p.hemiSky);
+  hemisphereLight.groundColor.copy(p.hemiGround);
+  hemisphereLight.intensity = p.hemiIntensity;
+  sunLight.color.copy(p.sunColor);
+  sunLight.intensity = p.sunIntensity;
+  fillLight.color.copy(p.fillColor);
+  fillLight.intensity = p.fillIntensity;
+
+  cloudMaterial.color.copy(p.cloud);
+  surfaceCloudMaterial.color.copy(p.surfaceCloud);
+
+  riverMaterial.roughness =
+    _seasonRiverRoughnessBase + (_seasonRiverRoughnessIce - _seasonRiverRoughnessBase) * freeze;
+  riverMaterial.clearcoat = 1 - 0.62 * freeze;
+  riverMaterial.clearcoatRoughness = 0.1 + 0.42 * freeze;
+  riverMaterial.reflectivity = 0.75 - 0.38 * freeze;
+  riverMaterial.normalScale.set(
+    _seasonRiverNormalBase + (_seasonRiverNormalIce - _seasonRiverNormalBase) * freeze,
+    _seasonRiverNormalBase + (_seasonRiverNormalIce - _seasonRiverNormalBase) * freeze,
+  );
+  riverMaterial.clearcoatNormalScale.set(
+    _seasonRiverClearcoatNormalBase +
+      (_seasonRiverClearcoatNormalIce - _seasonRiverClearcoatNormalBase) * freeze,
+    _seasonRiverClearcoatNormalBase +
+      (_seasonRiverClearcoatNormalIce - _seasonRiverClearcoatNormalBase) * freeze,
+  );
+  riverMaterial.emissive.copy(_riverEmissiveBase).lerp(_riverEmissiveIce, freeze);
+  riverMaterial.emissiveIntensity = 0.54 - 0.49 * freeze;
+  splashMesh.visible = freeze < 0.45;
+
+  applyTreeSeasonColors(w);
+  applyGrassSeasonColors(w);
+  applyFlowerSeason(w, p.bloom);
+  installLandmarksSeasonSnowOnce();
+}
+
+function startSeasonTransition(name, immediate = false) {
+  if (!SEASON_PRESETS[name]) return false;
+  if (immediate || reduceMotion) {
+    seasonState.transition = null;
+    seasonState.current = name;
+    seasonState.params = cloneSeasonParams(SEASON_PRESETS[name]);
+    seasonState.dirty = true;
+    seasonState.autoTimer = 0;
+    syncSeasonUI();
+    return true;
+  }
+  if (seasonState.current === name && !seasonState.transition) return false;
+  seasonState.transition = {
+    from: cloneSeasonParams(seasonState.params),
+    to: name,
+    elapsed: 0,
+    duration: SEASON_TRANSITION_SECONDS,
+  };
+  seasonState.current = name;
+  seasonState.autoTimer = 0;
+  syncSeasonUI();
+  return true;
+}
+
+function updateSeasonState(dt, time) {
+  if (seasonState.auto && !seasonState.transition) {
+    seasonState.autoTimer += dt;
+    if (seasonState.autoTimer >= SEASON_AUTO_INTERVAL) {
+      const index = SEASON_ORDER.indexOf(seasonState.current);
+      const next = SEASON_ORDER[(index + 1) % SEASON_ORDER.length];
+      startSeasonTransition(next);
+    }
+  }
+
+  if (seasonState.transition) {
+    const transition = seasonState.transition;
+    transition.elapsed += dt;
+    const k = clamp(transition.elapsed / transition.duration, 0, 1);
+    const eased = k < 0.5 ? 4 * k * k * k : 1 - Math.pow(-2 * k + 2, 3) / 2;
+    lerpSeasonParams(transition.from, SEASON_PRESETS[transition.to], eased, seasonState.params);
+    seasonState.dirty = true;
+    if (k >= 1) {
+      seasonState.transition = null;
+      seasonState.params = cloneSeasonParams(SEASON_PRESETS[seasonState.current]);
+      seasonState.dirty = true;
+    }
+  }
+
+  if (seasonState.dirty) {
+    applySeasonVisuals();
+    seasonState.dirty = false;
+  }
+  installLandmarksSeasonSnowOnce();
+
+  const freeze = clamp(seasonState.params.freeze, 0, 1);
+  seasonState.riverFlowTime += dt * (1 - freeze * 0.94);
+  updateSeasonParticles(time, seasonState.params.weights);
+}
+
+for (const button of seasonButtons) {
+  button.addEventListener('click', () => {
+    startSeasonTransition(button.dataset.season);
+  });
+}
+if (seasonAutoButton) {
+  seasonAutoButton.addEventListener('click', () => {
+    seasonState.auto = !seasonState.auto;
+    seasonState.autoTimer = 0;
+    syncSeasonUI();
+  });
+}
+
+const initialSeason = resolveSeasonByMonth();
+seasonState.current = initialSeason;
+seasonState.params = cloneSeasonParams(SEASON_PRESETS[initialSeason]);
+seasonState.dirty = true;
+syncSeasonUI();
+
 function frame(now) {
   requestAnimationFrame(frame);
 
@@ -4309,6 +5233,8 @@ function frame(now) {
   // 建筑聚焦时由详情控制器接管相机位姿（转入 / 停在正面 / 转回）。
   landmarkDetail.update(dt);
 
+  updateSeasonState(dt, elapsedTime);
+
   applyViewToRigs();
 
   updateClouds(dt, elapsedTime);
@@ -4334,19 +5260,20 @@ function frame(now) {
     windShadowRefreshCount += 1;
     lastWindShadowTime = elapsedTime;
   }
-  const colorOffset = -((elapsedTime * (reduceMotion ? 0.008 : 0.052)) % 1);
-  const normalOffset = -((elapsedTime * (reduceMotion ? 0.006 : 0.038)) % 1);
-  const glintOffset = -((elapsedTime * (reduceMotion ? 0.008 : 0.061)) % 1);
+  const riverFlowTime = seasonState.riverFlowTime;
+  const colorOffset = -((riverFlowTime * (reduceMotion ? 0.008 : 0.052)) % 1);
+  const normalOffset = -((riverFlowTime * (reduceMotion ? 0.006 : 0.038)) % 1);
+  const glintOffset = -((riverFlowTime * (reduceMotion ? 0.008 : 0.061)) % 1);
   const rippleOffset =
-    0.12 + Math.sin(elapsedTime * (reduceMotion ? 0.04 : 0.21)) * 0.06;
+    0.12 + Math.sin(riverFlowTime * (reduceMotion ? 0.04 : 0.21)) * 0.06;
   riverNormalMap.offset.set(
     normalOffset,
-    rippleOffset * 1.25 + Math.sin(elapsedTime * 0.36) * 0.03,
+    rippleOffset * 1.25 + Math.sin(riverFlowTime * 0.36) * 0.03,
   );
   riverColorMap.offset.set(colorOffset, rippleOffset);
   riverGlintMap.offset.set(
     glintOffset,
-    0.12 + Math.sin(elapsedTime * 0.29) * 0.05,
+    0.12 + Math.sin(riverFlowTime * 0.29) * 0.05,
   );
   updateRiverSplashes(elapsedTime * (reduceMotion ? 0.35 : 1));
   starMaterial.uniforms.uTime.value = elapsedTime;
@@ -4569,6 +5496,48 @@ const debug = {
   },
   getLandmarkDetailState() {
     return landmarkDetail.getState();
+  },
+  setSeason(name, immediate = true) {
+    const ok = startSeasonTransition(name, Boolean(immediate));
+    if (ok && immediate) {
+      applySeasonVisuals();
+      seasonState.dirty = false;
+    }
+    return ok;
+  },
+  getSeasonState() {
+    const p = seasonState.params;
+    return {
+      current: seasonState.current,
+      auto: seasonState.auto,
+      transitioning: Boolean(seasonState.transition),
+      transitionProgress: seasonState.transition
+        ? clamp(seasonState.transition.elapsed / seasonState.transition.duration, 0, 1)
+        : 1,
+      weights: {
+        spring: p.weights[0],
+        summer: p.weights[1],
+        autumn: p.weights[2],
+        winter: p.weights[3],
+      },
+      snow: p.snow,
+      freeze: p.freeze,
+      bloom: p.bloom,
+      leafPresence: p.leafPresence,
+      landmarkSnowInstalled,
+      particles: {
+        petals: seasonParticles.petals.points.visible,
+        leaves: seasonParticles.leaves.points.visible,
+        snow: seasonParticles.snow.points.visible,
+      },
+      options: SEASON_ORDER.slice(),
+    };
+  },
+  setSeasonAuto(enabled) {
+    seasonState.auto = Boolean(enabled);
+    seasonState.autoTimer = 0;
+    syncSeasonUI();
+    return seasonState.auto;
   },
   getHiddenTreeCount() {
     return hiddenTrees.size;

@@ -20,6 +20,23 @@
         role="img"
         aria-label="一颗被云朵环绕的卡通自然星球：鲜绿陆地与一整片连续荒漠、一条金黄色的蜿蜒河流，以及沿地表生长的圆冠树、松树和细长树。拖动可以平滑移动视角，滚轮或双指可缩放。点击地表，戴浅色棒球帽、穿蓝色背带裤的小人会沿球面走向红旗。"
       ></canvas>
+      <div class="season-bar" role="group" aria-label="四季切换">
+        <div class="season-bar__group" role="group" aria-label="选择季节">
+          <button type="button" class="season-chip" data-season="spring" aria-pressed="false" title="春天：新绿、花开、花瓣飘落">春</button>
+          <button type="button" class="season-chip" data-season="summer" aria-pressed="false" title="夏天：浓绿、日光、草木繁盛">夏</button>
+          <button type="button" class="season-chip" data-season="autumn" aria-pressed="false" title="秋天：金叶、暖阳、落叶纷飞">秋</button>
+          <button type="button" class="season-chip" data-season="winter" aria-pressed="false" title="冬天：白雪、冰河、枝头覆雪">冬</button>
+        </div>
+        <button
+          type="button"
+          class="season-chip season-chip--auto"
+          data-season-auto
+          aria-pressed="false"
+          title="每 12 秒自动切换到下一个季节"
+        >
+          自动
+        </button>
+      </div>
       <aside
         class="landmark-panel"
         id="landmark-panel"
