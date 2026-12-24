@@ -14,7 +14,7 @@ import {
   desertMask,
 } from './terrain.js';
 import { createCharacterNavigation } from './character.js';
-import { createLandmarks } from './landmarks.js';
+import { createLandmarks, getLandmarkClearZones } from './landmarks.js';
 import { createLandmarkDetail } from './landmark-detail.js';
 
 /* ================================================================== */
@@ -1150,6 +1150,8 @@ const treeBatches = {
 };
 const treeInfo = { round: 0, pine: 0, slender: 0, total: 0 };
 const treeSamples = [];
+// 每棵树在三个 InstancedMesh 里的实例下标区间，用于聚焦时临时隐藏遮挡视线的树。
+const treeRanges = [];
 
 function randomUnitDirection(source = rng) {
   const y = 1 - 2 * source();
@@ -1233,6 +1235,18 @@ function addCrownCluster(
   }
 }
 
+// 建筑底座 / 地基裙边范围内不长草也不长树，保证底部干净。
+const landmarkClearZones = getLandmarkClearZones(0.18);
+function inLandmarkClearZone(x, y, z) {
+  for (let i = 0; i < landmarkClearZones.length; i += 1) {
+    const zone = landmarkClearZones[i];
+    if (x * zone.direction.x + y * zone.direction.y + z * zone.direction.z > zone.cos) {
+      return true;
+    }
+  }
+  return false;
+}
+
 function buildTrees() {
   const targetCount = Math.round(
     TUNING.treeCount * (compact ? TUNING.compactTreeFactor : 1),
@@ -1266,6 +1280,7 @@ function buildTrees() {
     const river = nearestRiver(riverField, dir.x, dir.y, dir.z);
     if (river.angle < river.halfWidth + 0.09) continue;
     const dryness = desertMask(desertField, dir.x, dir.y, dir.z, 0.095);
+    if (inLandmarkClearZone(dir.x, dir.y, dir.z)) continue;
 
     const cluster = fbm3(
       dir.x * 1.65 + 4.8,
@@ -1293,7 +1308,6 @@ function buildTrees() {
     const sample = terrainSample(dir.x, dir.y, dir.z, river, terrainDryness);
     const typeRoll = rng() + (sample.hill > 0.36 ? 0.08 : 0);
     const type = typeRoll < 0.47 ? 'round' : typeRoll < 0.74 ? 'pine' : 'slender';
-    treeSamples.push({ x: dir.x, y: dir.y, z: dir.z, type });
 
     const align = new THREE.Quaternion().setFromUnitVectors(UP, dir);
     const yaw = new THREE.Quaternion().setFromAxisAngle(UP, rng() * TAU);
@@ -1309,6 +1323,12 @@ function buildTrees() {
     let trunkHeight;
     let trunkRadius;
     let treeSwayTip;
+    let rangeTop = 0.4;
+    let rangeRadius = 0.2;
+
+    const trunkIndex = treeBatches.trunks.length;
+    const clusterStart = treeBatches.clusters.length;
+    const leafStart = treeBatches.leaves.length;
 
     if (type === 'round') {
       const scale = randRange(0.82, 1.15) * TREE_SIZE;
@@ -1343,6 +1363,8 @@ function buildTrees() {
           treeTop,
         );
       }
+      rangeTop = treeTop;
+      rangeRadius = crownRadius * 1.15;
     } else if (type === 'pine') {
       const scale = randRange(0.8, 1.04) * TREE_SIZE;
       trunkHeight = randRange(0.21, 0.27) * scale;
@@ -1374,6 +1396,8 @@ function buildTrees() {
           treeTop,
         );
       }
+      rangeTop = treeTop;
+      rangeRadius = baseRadius * 1.05;
     } else {
       const scale = randRange(0.82, 1.08) * TREE_SIZE;
       trunkHeight = randRange(0.255, 0.32) * scale;
@@ -1405,7 +1429,21 @@ function buildTrees() {
           treeTop,
         );
       }
+      rangeTop = treeTop;
+      rangeRadius = crownRadius * 1.2;
     }
+
+    treeSamples.push({ x: dir.x, y: dir.y, z: dir.z, type });
+    treeRanges.push({
+      trunk: trunkIndex,
+      clusterStart,
+      clusterEnd: treeBatches.clusters.length,
+      leafStart,
+      leafEnd: treeBatches.leaves.length,
+      top: rangeTop,
+      radius: rangeRadius,
+      localAnchor: anchor.clone(),
+    });
 
     const trunkTotalHeight = trunkHeight + 0.06;
     const trunkPosition = anchor
@@ -1483,6 +1521,86 @@ trunkMesh.customDepthMaterial = makeWindDepthMaterial('trunk');
 crownMesh.customDepthMaterial = makeWindDepthMaterial('crown');
 leafCardMesh.customDepthMaterial = makeWindDepthMaterial('leaf', THREE.DoubleSide);
 
+/* ------------------------------------------------------------------ */
+/* 聚焦遮挡处理：相机贴近建筑时，临时隐藏挡在镜头与建筑之间的树          */
+/* ------------------------------------------------------------------ */
+
+const hiddenTrees = new Set();
+const ZERO_TREE_MATRIX = new THREE.Matrix4().makeScale(0, 0, 0);
+const _occDir = new THREE.Vector3();
+const _occBase = new THREE.Vector3();
+const _occUp = new THREE.Vector3();
+const _occCenter = new THREE.Vector3();
+const _occVec = new THREE.Vector3();
+
+function setTreeHidden(treeIndex, hidden) {
+  const range = treeRanges[treeIndex];
+  if (!range) return;
+  const trunkItem = treeBatches.trunks[range.trunk];
+  trunkMesh.setMatrixAt(range.trunk, hidden ? ZERO_TREE_MATRIX : trunkItem.matrix);
+  trunkMesh.instanceMatrix.needsUpdate = true;
+  for (let i = range.clusterStart; i < range.clusterEnd; i += 1) {
+    crownMesh.setMatrixAt(
+      i,
+      hidden ? ZERO_TREE_MATRIX : treeBatches.clusters[i].matrix,
+    );
+  }
+  crownMesh.instanceMatrix.needsUpdate = true;
+  for (let i = range.leafStart; i < range.leafEnd; i += 1) {
+    leafCardMesh.setMatrixAt(
+      i,
+      hidden ? ZERO_TREE_MATRIX : treeBatches.leaves[i].matrix,
+    );
+  }
+  leafCardMesh.instanceMatrix.needsUpdate = true;
+}
+
+/**
+ * 根据当前相机与建筑的位置，隐藏落在"镜头 → 建筑"视锥里的树；
+ * `active` 为 false 时恢复所有临时隐藏的树。
+ */
+function updateViewOcclusion(eye, center, focusRadius, active) {
+  if (!active || !eye || !center) {
+    if (hiddenTrees.size) {
+      for (const index of hiddenTrees) setTreeHidden(index, false);
+      hiddenTrees.clear();
+    }
+    return;
+  }
+  const next = new Set();
+  const dist = eye.distanceTo(center);
+  if (dist > 0.01) {
+    planetRoot.updateMatrixWorld(true);
+    _occDir.copy(center).sub(eye).divideScalar(dist);
+    const buildingAng = Math.atan2(Math.max(focusRadius, 0.05) * 1.15, dist) + 0.03;
+    for (let i = 0; i < treeRanges.length; i += 1) {
+      const range = treeRanges[i];
+      _occBase.copy(range.localAnchor).applyMatrix4(planetRoot.matrixWorld);
+      _occUp.copy(_occBase).normalize();
+      _occCenter.copy(_occBase).addScaledVector(_occUp, range.top * 0.55);
+      _occVec.copy(_occCenter).sub(eye);
+      const d = _occVec.length();
+      if (d < 0.4) {
+        next.add(i);
+        continue;
+      }
+      if (d > dist + focusRadius) continue;
+      const cos = _occVec.dot(_occDir) / d;
+      const angle = Math.acos(clamp(cos, -1, 1));
+      const treeAng = Math.atan2(range.radius * 1.25, d);
+      if (angle < buildingAng + treeAng) next.add(i);
+    }
+  }
+  for (const index of hiddenTrees) {
+    if (!next.has(index)) setTreeHidden(index, false);
+  }
+  for (const index of next) {
+    if (!hiddenTrees.has(index)) setTreeHidden(index, true);
+  }
+  hiddenTrees.clear();
+  for (const index of next) hiddenTrees.add(index);
+}
+
 /* ================================================================== */
 /* 草地：低面数锥形草叶，InstancedMesh + 顶点着色器风摆 + 距离 LOD              */
 /* ================================================================== */
@@ -1543,6 +1661,8 @@ while (grassItems.length < grassBladeTarget && grassAttempts < grassAttemptLimit
   const center = randomUnitDirection(grassRng);
   const river = nearestRiver(riverField, center.x, center.y, center.z);
   if (river.angle < river.halfWidth + 0.032) continue;
+  // 建筑底座和地基范围内清空草叶。
+  if (inLandmarkClearZone(center.x, center.y, center.z)) continue;
 
   const dryness = desertMask(desertField, center.x, center.y, center.z, 0.032);
   if (dryness > 0.56) continue;
@@ -1590,6 +1710,7 @@ while (grassItems.length < grassBladeTarget && grassAttempts < grassAttemptLimit
       .addScaledVector(tangentA, Math.cos(theta) * radial)
       .addScaledVector(tangentB, Math.sin(theta) * radial)
       .normalize();
+    if (inLandmarkClearZone(bladeDir.x, bladeDir.y, bladeDir.z)) continue;
     const height =
       TUNING.grassBaseHeight *
       (0.58 + grassRng() * 0.85) *
@@ -2413,6 +2534,54 @@ const characterNavigation = createCharacterNavigation({
 /* 地标：配置驱动的球面落位（异步加载，不参与点击详情）                   */
 /* ================================================================== */
 
+/** 取落点处的地表色（直接采样附近球面顶点色），给建筑地基裙边用，使其与周围地形融为一体。 */
+function landmarkGroundColor(direction) {
+  const posAttr = planetMesh.geometry.getAttribute('position');
+  const colAttr = planetMesh.geometry.getAttribute('color');
+  if (posAttr && colAttr) {
+    const K = 6;
+    const bestDots = new Array(K).fill(-2);
+    const bestIdx = new Array(K).fill(-1);
+    const step = 2; // 顶点很多，隔点采样足够在球面找到最近顶点
+    for (let i = 0; i < posAttr.count; i += step) {
+      const px = posAttr.getX(i);
+      const py = posAttr.getY(i);
+      const pz = posAttr.getZ(i);
+      const len = Math.hypot(px, py, pz) || 1;
+      const dot = (px * direction.x + py * direction.y + pz * direction.z) / len;
+      if (dot > bestDots[K - 1]) {
+        let slot = K - 1;
+        while (slot > 0 && dot > bestDots[slot - 1]) {
+          bestDots[slot] = bestDots[slot - 1];
+          bestIdx[slot] = bestIdx[slot - 1];
+          slot -= 1;
+        }
+        bestDots[slot] = dot;
+        bestIdx[slot] = i;
+      }
+    }
+    let r = 0;
+    let g = 0;
+    let b = 0;
+    let count = 0;
+    for (let k = 0; k < K; k += 1) {
+      const idx = bestIdx[k];
+      if (idx < 0) continue;
+      r += colAttr.getX(idx);
+      g += colAttr.getY(idx);
+      b += colAttr.getZ(idx);
+      count += 1;
+    }
+    if (count > 0) return new THREE.Color(r / count, g / count, b / count);
+  }
+  const river = nearestRiver(riverField, direction.x, direction.y, direction.z);
+  const dryness = desertMask(desertField, direction.x, direction.y, direction.z, 0.026);
+  const sample = terrainSample(direction.x, direction.y, direction.z, river, dryness);
+  const out = new THREE.Color();
+  terrainTint(direction.x, direction.y, direction.z, sample, river, dryness, out);
+  return out;
+}
+
 const landmarkSystem = createLandmarks({
   planetRoot,
   planetRadius: PLANET_RADIUS,
@@ -2420,6 +2589,7 @@ const landmarkSystem = createLandmarks({
   riverField,
   desertField,
   treeSamples,
+  groundColorAt: landmarkGroundColor,
   compact,
 });
 
@@ -2459,6 +2629,9 @@ const landmarkDetail = createLandmarkDetail({
   landmarkSystem,
   panelEl: document.getElementById('landmark-panel'),
   reduceMotion,
+  onViewUpdate(eye, center, focusRadius, active) {
+    updateViewOcclusion(eye, center, focusRadius, active);
+  },
   onEngage() {
     state.velX = 0;
     state.velY = 0;
@@ -3164,6 +3337,32 @@ const debug = {
   },
   getLandmarkDetailState() {
     return landmarkDetail.getState();
+  },
+  getHiddenTreeCount() {
+    return hiddenTrees.size;
+  },
+  getLandmarkFoundationCount() {
+    let count = 0;
+    landmarkSystem.root.traverse((child) => {
+      if (child.name && child.name.startsWith('foundation:')) count += 1;
+    });
+    return count;
+  },
+  getLandmarkFoundationColors() {
+    const out = {};
+    landmarkSystem.root.traverse((child) => {
+      if (child.name && child.name.startsWith('foundation:')) {
+        const id = child.name.slice('foundation:'.length);
+        out[id] = `#${child.material.color.getHexString()}`;
+      }
+    });
+    return out;
+  },
+  setFoundationsVisible(visible) {
+    landmarkSystem.root.traverse((child) => {
+      if (child.name && child.name.startsWith('foundation:')) child.visible = Boolean(visible);
+    });
+    return Boolean(visible);
   },
   focusLandmark(id) {
     return landmarkDetail.focusById(id);

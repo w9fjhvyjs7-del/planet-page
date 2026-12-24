@@ -195,6 +195,19 @@ const ONE = new THREE.Vector3(1, 1, 1);
 const modelBaseUrl = new URL('../', import.meta.url);
 const loader = new GLTFLoader();
 
+/**
+ * 地标周边的"清理区"：草叶和树木都不能长在建筑底座及地基裙边范围内。
+ * 返回 [{ id, direction, angle, cos }]，direction 是球面单位方向。
+ */
+export function getLandmarkClearZones(angle = 0.16) {
+  return LANDMARK_CONFIG.map((spec) => ({
+    id: spec.id,
+    direction: resolveDirection(spec),
+    angle,
+    cos: Math.cos(angle),
+  }));
+}
+
 function resolveDirection(spec) {
   if (Array.isArray(spec.direction) && spec.direction.length === 3) {
     return new THREE.Vector3(...spec.direction).normalize();
@@ -483,6 +496,47 @@ function wrapWithScale(root, scale, name) {
   return group;
 }
 
+const FOUNDATION_EARTH = 0x7a5a3c;
+
+/**
+ * 建筑底下的"地基裙边"：从模型底座边缘向外、向下缓坡张开并埋进球体表面，
+ * 颜色取自当地地表色，用来遮住底座与球面之间的缝隙，消除漂浮感。
+ */
+function buildFoundation(spec, footprintRadius, groundColor) {
+  const r = Math.max(footprintRadius, 0.1);
+  const profile = [
+    [0, -0.006],
+    [r * 0.78, -0.006],
+    [r * 0.95, -0.008],
+    [r * 1.02, -0.022],
+    [r * 1.12, -0.042],
+    [r * 1.28, -0.068],
+    [r * 1.5, -0.095],
+    [r * 1.8, -0.15],
+    [r * 2.1, -0.24],
+  ].map(([radius, y]) => new THREE.Vector2(radius, y));
+  const geometry = new THREE.LatheGeometry(profile, 36);
+  // 直接取当地地表色，只留一点点土壤感，避免在沙漠/草地上显出一圈异色底座。
+  const color = (groundColor ? groundColor.clone() : new THREE.Color('#8fae5a'));
+  color.lerp(new THREE.Color(FOUNDATION_EARTH), 0.05);
+  // 沙漠地表在阳光下更亮更暖，裙边稍提亮以抵消侧坡朝向带来的明度差。
+  if (spec.zone === 'desert' || spec.zone === 'desert-edge') {
+    color.multiplyScalar(1.16);
+  }
+  const material = new THREE.MeshStandardMaterial({
+    color,
+    roughness: 0.97,
+    metalness: 0,
+    side: THREE.DoubleSide,
+  });
+  const mesh = new THREE.Mesh(geometry, material);
+  mesh.name = `foundation:${spec.id}`;
+  mesh.castShadow = false;
+  mesh.receiveShadow = false;
+  mesh.frustumCulled = true;
+  return mesh;
+}
+
 export function createLandmarks({
   planetRoot,
   planetRadius,
@@ -490,6 +544,7 @@ export function createLandmarks({
   riverField,
   desertField,
   treeSamples = [],
+  groundColorAt = null,
   compact = false,
 }) {
   const landmarkRoot = new THREE.Group();
@@ -536,6 +591,22 @@ export function createLandmarks({
     const scaledSize = info.size.clone().multiplyScalar(scale);
     const footprintRadius = Math.max(scaledSize.x, scaledSize.z) * 0.5;
     const footprintAngle = footprintRadius / planetRadius;
+
+    // 除横跨河流的中山桥外，给每个建筑底座加一圈与地表同色的缓坡地基，
+    // 把模型底座和球体连成一体。
+    if (spec.orientation !== 'river-cross') {
+      let groundColor = null;
+      try {
+        if (groundColorAt) groundColor = groundColorAt(direction);
+      } catch (error) {
+        console.warn(`地标地基取色失败：${spec.name}`, error);
+      }
+      const foundation = buildFoundation(spec, footprintRadius, groundColor);
+      foundation.position.copy(object.position);
+      foundation.quaternion.copy(object.quaternion);
+      foundation.userData.foundationOf = spec.id;
+      landmarkRoot.add(foundation);
+    }
     let nearestTree = Infinity;
     for (const tree of treeSamples) {
       const cosine = direction.x * tree.x + direction.y * tree.y + direction.z * tree.z;

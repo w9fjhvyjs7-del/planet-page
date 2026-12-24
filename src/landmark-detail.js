@@ -42,6 +42,7 @@ export function createLandmarkDetail({
   panelEl,
   reduceMotion = false,
   onEngage = null,
+  onViewUpdate = null,
 }) {
   const raycaster = new THREE.Raycaster();
   const pointer = new THREE.Vector2();
@@ -60,6 +61,9 @@ export function createLandmarkDetail({
   let currentId = null;
   let currentObject = null;
   let savedPose = null;
+  /** 聚焦建筑的世界中心与取景半径，用于通知外部隐藏挡在镜头前的树 */
+  let currentFocusCenter = null;
+  let currentFocusRadius = 0.3;
 
   /** 飞入路径的三段 */
   const legs = [];
@@ -237,6 +241,7 @@ export function createLandmarkDetail({
 
     return {
       center: _center.clone(),
+      focusRadius: Math.max(width, height) * 0.55,
       overheadPos,
       overheadQuat,
       zoomPos,
@@ -377,6 +382,8 @@ export function createLandmarkDetail({
     if (!poses) return false;
     toPos.copy(poses.frontPos);
     toQuat.copy(poses.frontQuat);
+    currentFocusCenter = poses.center.clone();
+    currentFocusRadius = poses.focusRadius;
     buildLegs(poses);
 
     mode = 'in';
@@ -399,6 +406,8 @@ export function createLandmarkDetail({
   function close() {
     if (mode === 'idle' || mode === 'out') return false;
     hidePanel();
+    if (onViewUpdate) onViewUpdate(null, null, 0, false);
+    currentFocusCenter = null;
     if (!savedPose) {
       mode = 'idle';
       currentId = null;
@@ -465,12 +474,24 @@ export function createLandmarkDetail({
     camera.quaternion.slerpQuaternions(leg.fromQuat, leg.toQuat, t);
   }
 
+  /** 把当前镜头与建筑的位置同步给外部（用于隐藏/恢复挡镜头的树）。 */
+  function syncViewOcclusion() {
+    if (!onViewUpdate) return;
+    if (!currentFocusCenter) {
+      onViewUpdate(null, null, 0, false);
+      return;
+    }
+    const dist = camera.position.distanceTo(currentFocusCenter);
+    onViewUpdate(camera.position, currentFocusCenter, currentFocusRadius, dist < 9);
+  }
+
   function update(dt) {
     if (mode === 'idle') return false;
 
     if (mode === 'focused') {
       camera.position.copy(toPos);
       camera.quaternion.copy(toQuat);
+      syncViewOcclusion();
       return true;
     }
 
@@ -496,6 +517,7 @@ export function createLandmarkDetail({
       camera.position.copy(toPos);
       camera.quaternion.copy(toQuat);
       mode = 'focused';
+      syncViewOcclusion();
       return true;
     }
 
@@ -512,6 +534,7 @@ export function createLandmarkDetail({
         mode = 'focused';
       }
     }
+    syncViewOcclusion();
     return true;
   }
 
