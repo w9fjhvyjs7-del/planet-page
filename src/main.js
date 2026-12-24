@@ -1320,6 +1320,7 @@ scene.add(fillLight);
 /* ================================================================== */
 
 const cloudRng = createRng(0xc10d5eed);
+const cloudWindRng = createRng(0x77a1d0e5);
 const clouds = [];
 
 function createCloudPuffGeometry(widthSegments, heightSegments) {
@@ -1458,7 +1459,7 @@ function buildCloudDefs() {
     const def = {
       kind: 'near',
       z: 3.2 + ((i * 0.618 + 0.15) % 1) * 0.8 + (nearRng() - 0.5) * 0.08,
-      pw: slot.pw * (0.92 + nearRng() * 0.16),
+      pw: slot.pw * (0.72 + nearRng() * 0.56), // 近景云大小差异更明显：0.72–1.28 倍
       py: slot.py + (nearRng() - 0.5) * 0.05,
       speed: slot.speed * (0.9 + nearRng() * 0.2),
       start: slot.start,
@@ -1580,11 +1581,16 @@ function layoutCloud(cloud, resetPosition) {
   cloud.baseY = initialY;
   if (resetPosition) {
     cloud.x = initialX;
+    cloud.travelX = initialX;
     cloud.y = initialY;
   }
 
   const scale = cloud.width / 3.16;
   cloud.bobAmount = scale * 0.018 * cloud.bump;
+  // 远景云本身在画面里更大，按层缩减幅度，让三层云在屏幕上都有相近的轻柔漂浮感。
+  const wanderLayer = def.kind === 'near' ? 1.15 : def.kind === 'mid' ? 0.55 : 0.35;
+  cloud.wanderXAmp = scale * cloud.wanderAmpX * wanderLayer;
+  cloud.wanderYAmp = scale * cloud.wanderAmpY * wanderLayer;
 
   const layerPuffs = cloud.layer.puffs;
   for (let i = 0; i < cloud.unitPuffs.length; i++) {
@@ -1605,7 +1611,20 @@ function registerCloud(layer, def) {
     speed: def.speed,
     phase: cloudRng() * TAU,
     bobSpeed: 0.04 + cloudRng() * 0.04,
+    wanderPhaseX1: cloudWindRng() * TAU,
+    wanderPhaseX2: cloudWindRng() * TAU,
+    wanderPhaseY1: cloudWindRng() * TAU,
+    wanderPhaseY2: cloudWindRng() * TAU,
+    wanderRateX1: 0.22 + cloudWindRng() * 0.22,
+    wanderRateX2: 0.37 + cloudWindRng() * 0.3,
+    wanderRateY1: 0.2 + cloudWindRng() * 0.22,
+    wanderRateY2: 0.36 + cloudWindRng() * 0.3,
+    wanderAmpX: 0.14 + cloudWindRng() * 0.18,
+    wanderAmpY: 0.055 + cloudWindRng() * 0.07,
     x: 0,
+    travelX: 0,
+    wanderX: 0,
+    wanderY: 0,
     y: 0,
     baseY: 0,
     width: 1,
@@ -1615,6 +1634,8 @@ function registerCloud(layer, def) {
     puffCount: 0,
     unitPuffs: [],
     bobAmount: 0.02,
+    wanderXAmp: 0,
+    wanderYAmp: 0,
   };
 
   const baseTint = new THREE.Color(def.tint);
@@ -1744,11 +1765,20 @@ function updateClouds(dt, time) {
     cloudTiltMatrix.makeRotationX(localTilt);
     for (let c = 0; c < layer.clouds.length; c++) {
       const cloud = layer.clouds[c];
-      cloud.x += cloud.speed * (baseDistance / 8.25) * driftScale * dt;
-      if (cloud.x > cloud.span) cloud.x = -cloud.span;
-      else if (cloud.x < -cloud.span) cloud.x = cloud.span;
+      cloud.travelX += cloud.speed * (baseDistance / 8.25) * driftScale * dt;
+      if (cloud.travelX > cloud.span) cloud.travelX = -cloud.span;
+      else if (cloud.travelX < -cloud.span) cloud.travelX = cloud.span;
+      cloud.wanderX =
+        Math.sin(time * cloud.wanderRateX1 + cloud.wanderPhaseX1) * cloud.wanderXAmp +
+        Math.sin(time * cloud.wanderRateX2 + cloud.wanderPhaseX2) * cloud.wanderXAmp * 0.38;
+      cloud.wanderY =
+        Math.sin(time * cloud.wanderRateY1 + cloud.wanderPhaseY1) * cloud.wanderYAmp +
+        Math.sin(time * cloud.wanderRateY2 + cloud.wanderPhaseY2) * cloud.wanderYAmp * 0.3;
+      cloud.x = cloud.travelX + cloud.wanderX;
       cloud.y =
-        cloud.baseY + Math.sin(time * cloud.bobSpeed + cloud.phase) * cloud.bobAmount;
+        cloud.baseY +
+        Math.sin(time * cloud.bobSpeed + cloud.phase) * cloud.bobAmount +
+        cloud.wanderY;
 
       cloudMatrix.makeTranslation(cloud.x, cloud.y, cloud.z);
       cloudPoseMatrix.multiplyMatrices(cloudMatrix, cloudTiltMatrix);
@@ -1821,7 +1851,7 @@ function registerSurfaceCloud(index) {
     .addScaledVector(upTan, Math.sin(spot.angle))
     .normalize();
 
-  const width = spot.width * (0.9 + surfaceCloudRng() * 0.2);
+  const width = spot.width * (0.76 + surfaceCloudRng() * 0.5); // 贴地云也做大小混搭
   const cloud = {
     dir0,
     tangent,
@@ -2491,6 +2521,9 @@ const debug = {
       x: cloud.x,
       y: cloud.y,
       baseY: cloud.baseY,
+      travelX: cloud.travelX,
+      wanderX: cloud.wanderX,
+      wanderY: cloud.wanderY,
       z: cloud.z,
       width: cloud.width,
       span: cloud.span,

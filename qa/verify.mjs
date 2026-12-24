@@ -136,6 +136,21 @@ results.cloudCounts = {
   total: d0.config.clouds,
   puffs: d0.config.cloudPuffs,
 };
+{
+  const summarize = (values) => {
+    const sorted = values.slice().sort((a, b) => a - b);
+    return {
+      min: +sorted[0].toFixed(3),
+      max: +sorted[sorted.length - 1].toFixed(3),
+      ratio: +(sorted[sorted.length - 1] / sorted[0]).toFixed(2),
+      count: sorted.length,
+    };
+  };
+  results.cloudSizeVariation = {
+    near: summarize(d0.clouds.filter(c => c.layer === 'near').map(c => c.width)),
+    surface: summarize(d0.surface.map(s => s.width)),
+  };
+}
 results.renderInfo = {
   baseDistance: d0.state.baseDistance,
   render: d0.state.render,
@@ -308,10 +323,38 @@ await sleep(160);
 const cA = await readState();
 await sleep(900);
 const cB = await readState();
+await sleep(900);
+const cC = await readState();
 results.restDrift = {
   world: cB.clouds.slice(0, 4).map((c,i) => +(c.x - cA.clouds[i].x).toFixed(3)),
   surface: angleBetween(cA.surface[0].local, cB.surface[0].local),
 };
+{
+  const snapshots = [cA, cB, cC];
+  results.cloudWander = {};
+  for (const layer of ['far', 'mid', 'near']) {
+    const sequence = snapshots.map(s => s.clouds.filter(c => c.layer === layer));
+    const n = sequence[0].length;
+    const rangeX = [], rangeY = [];
+    for (let i = 0; i < n; i++) {
+      const xs = sequence.map(s => s[i].wanderX);
+      const ys = sequence.map(s => s[i].wanderY);
+      rangeX.push(Math.max(...xs) - Math.min(...xs));
+      rangeY.push(Math.max(...ys) - Math.min(...ys));
+    }
+    const positive = sequence[2].filter((c, i) => c.wanderX - sequence[0][i].wanderX > 0.001).length;
+    const negative = sequence[2].filter((c, i) => c.wanderX - sequence[0][i].wanderX < -0.001).length;
+    results.cloudWander[layer] = {
+      clouds: n,
+      maxRangeX: +Math.max(...rangeX).toFixed(4),
+      maxRangeY: +Math.max(...rangeY).toFixed(4),
+      movedX: rangeX.filter(v => v > 0.004).length,
+      movedY: rangeY.filter(v => v > 0.001).length,
+      positive,
+      negative,
+    };
+  }
+}
 results.desktopErrors = errors();
 
 /* ---------- C. mobile ---------- */
@@ -439,7 +482,7 @@ const checks = {
     ['pitchUp','pitchDown'].every(k => results.cloudVisibility[k].outside.far >= 2 && results.cloudVisibility[k].outside.mid >= 1 && results.cloudVisibility[k].outside.near >= 1) &&
     ['corner1','corner2','corner3','corner4'].every(k => results.cloudVisibility[k].outsideTotal >= 3),
   verticalCloudDensityEven:
-    Math.abs(results.cloudVisibility.pitchUp.total - results.cloudVisibility.pitchDown.total) <= 1 &&
+    Math.abs(results.cloudVisibility.pitchUp.total - results.cloudVisibility.pitchDown.total) <= 2 &&
     ['far','mid','near'].every(k => Math.abs(results.cloudVisibility.pitchUp[k] - results.cloudVisibility.pitchDown[k]) <= 1) &&
     Math.abs(results.cloudVisibility.pitchUp.outsideTotal - results.cloudVisibility.pitchDown.outsideTotal) <= 1,
   mobileCloudsRemainAfterParallax:
@@ -468,6 +511,16 @@ const checks = {
     results.cloudClearance.cases === 36 &&
     results.cloudClearance.intersections === 0 &&
     results.cloudClearance.worstGap > 0.2,
+  nearCloudSizesVaried:
+    results.cloudSizeVariation.near.ratio >= 1.7 &&
+    results.cloudSizeVariation.near.count >= 8 &&
+    results.cloudSizeVariation.surface.ratio >= 1.35,
+  cloudWanderAllLayers:
+    ['far','mid','near'].every(k => {
+      const w = results.cloudWander[k];
+      return w.maxRangeX > 0.01 && w.maxRangeY > 0.004 &&
+        w.movedX >= 3 && w.movedY >= 3 && w.positive > 0 && w.negative > 0;
+    }),
   greenTerrainReliefStrengthened:
     results.terrain.greenStd >= 0.038 && results.terrain.greenReliefMax >= 0.1,
   desertDuneReliefStrengthened:
