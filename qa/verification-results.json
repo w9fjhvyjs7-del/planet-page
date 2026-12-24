@@ -69,8 +69,8 @@
   "renderInfo": {
     "baseDistance": 19.025953196104584,
     "render": {
-      "calls": 14,
-      "triangles": 302252,
+      "calls": 16,
+      "triangles": 352254,
       "pixelRatio": 1
     },
     "config": {
@@ -205,15 +205,39 @@
       "status": 200
     },
     {
-      "name": "terrain.js",
-      "status": 200
-    },
-    {
       "name": "three.module.min.js",
       "status": 200
     },
     {
+      "name": "terrain.js",
+      "status": 200
+    },
+    {
+      "name": "character.js",
+      "status": 200
+    },
+    {
+      "name": "meshopt_simplifier.js",
+      "status": 200
+    },
+    {
+      "name": "GLTFLoader.js",
+      "status": 200
+    },
+    {
       "name": "three.core.min.js",
+      "status": 200
+    },
+    {
+      "name": "BufferGeometryUtils.js",
+      "status": 200
+    },
+    {
+      "name": "%E7%BA%A2%E8%89%B2%E5%B0%8F%E6%97%97.glb",
+      "status": 200
+    },
+    {
+      "name": "boy_character_final.glb",
       "status": 200
     },
     {
@@ -285,8 +309,8 @@
       }
     },
     "angularVelocityWhileHeld": {
-      "x": 0.19437702128153816,
-      "y": 0.07143977043988178
+      "x": 0.17914694658522945,
+      "y": 0.06600045744390486
     },
     "planetQuatDeltaFromRest": 0.640059236173343,
     "cloudLayers": {
@@ -319,46 +343,46 @@
     },
     {
       "waitMs": 500,
-      "yaw": -0.4982,
-      "pitch": 0.1779,
-      "targetYaw": -0.4556,
-      "targetPitch": 0.1627
+      "yaw": -0.4671,
+      "pitch": 0.1668,
+      "targetYaw": -0.4248,
+      "targetPitch": 0.1517
     },
     {
       "waitMs": 900,
-      "yaw": -0.3319,
-      "pitch": 0.1185,
-      "targetYaw": -0.2993,
-      "targetPitch": 0.1069
+      "yaw": -0.3096,
+      "pitch": 0.1106,
+      "targetYaw": -0.2791,
+      "targetPitch": 0.0997
     },
     {
       "waitMs": 1200,
-      "yaw": -0.1897,
-      "pitch": 0.0678,
-      "targetYaw": -0.171,
-      "targetPitch": 0.0611
+      "yaw": -0.1769,
+      "pitch": 0.0632,
+      "targetYaw": -0.1594,
+      "targetPitch": 0.0569
     },
     {
       "waitMs": 1600,
-      "yaw": -0.0819,
-      "pitch": 0.0293,
-      "targetYaw": -0.0738,
-      "targetPitch": 0.0264
+      "yaw": -0.0879,
+      "pitch": 0.0314,
+      "targetYaw": -0.0792,
+      "targetPitch": 0.0283
     },
     {
       "waitMs": 2200,
-      "yaw": -0.0287,
-      "pitch": 0.0102,
-      "targetYaw": -0.0258,
-      "targetPitch": 0.0092
+      "yaw": -0.033,
+      "pitch": 0.0118,
+      "targetYaw": -0.0297,
+      "targetPitch": 0.0106
     }
   ],
   "returned": {
     "view": {
-      "yaw": -0.028664851493919636,
-      "pitch": 0.010237446962114153,
-      "targetYaw": -0.025830309805965943,
-      "targetPitch": 0.009225110644987832
+      "yaw": -0.032972427619391356,
+      "pitch": 0.011775867006925482,
+      "targetYaw": -0.02971192858616753,
+      "targetPitch": 0.0106114030664884
     },
     "angularVelocity": {
       "x": 0,
@@ -368,17 +392,17 @@
   "inertia": {
     "dragAngle": 0.640059236173343,
     "releaseVelocity": {
-      "x": 0.29909163474617595,
-      "y": 0.11006564790535277
+      "x": 0.2950094145223247,
+      "y": 0.10860773945064528
     },
     "extraAfter60ms": 0,
-    "extraAfter960ms": 0.06247686570058971,
-    "extraAfter4160ms": 0.06208858940547671,
+    "extraAfter960ms": 0.06162714030306075,
+    "extraAfter4160ms": 0.06153837441826888,
     "finalVelocity": {
-      "x": 0.013793121104006021,
-      "y": 0.005075865168338105
+      "x": 0.013026780402457272,
+      "y": 0.004795810242604262
     },
-    "finalViewYaw": -0.17018281328287935
+    "finalViewYaw": -0.16600023079892967
   },
   "clamp": {
     "targetYaw": -0.82,
@@ -493,10 +517,10 @@
     },
     "corner4": {
       "far": 15,
-      "mid": 5,
+      "mid": 4,
       "near": 2,
-      "total": 22,
-      "insideTotal": 18,
+      "total": 21,
+      "insideTotal": 17,
       "outsideTotal": 4,
       "outside": {
         "far": 2,
@@ -532,20 +556,20 @@
     }
   },
   "cloudClearance": {
-    "worstGap": 0.5403,
+    "worstGap": 0.5398,
     "intersections": 0,
     "cases": 36,
     "worstCase": {
       "zoom": 0.55,
       "view": "rest",
-      "minGap": 0.5403
+      "minGap": 0.5398
     }
   },
   "restDrift": {
     "world": [
-      0.007,
+      0.008,
       0.005,
-      -0.001,
+      0.001,
       0.013
     ],
     "surface": 0.00508429916778754
@@ -553,17 +577,17 @@
   "cloudWander": {
     "far": {
       "clouds": 17,
-      "maxRangeX": 0.0619,
+      "maxRangeX": 0.0654,
       "maxRangeY": 0.0201,
-      "movedX": 16,
+      "movedX": 15,
       "movedY": 17,
       "positive": 12,
       "negative": 5
     },
     "mid": {
       "clouds": 10,
-      "maxRangeX": 0.0599,
-      "maxRangeY": 0.0333,
+      "maxRangeX": 0.061,
+      "maxRangeY": 0.0329,
       "movedX": 9,
       "movedY": 10,
       "positive": 5,
@@ -571,13 +595,335 @@
     },
     "near": {
       "clouds": 10,
-      "maxRangeX": 0.024,
+      "maxRangeX": 0.0255,
       "maxRangeY": 0.0078,
       "movedX": 8,
       "movedY": 10,
       "positive": 8,
       "negative": 2
     }
+  },
+  "characterInitial": {
+    "ready": true,
+    "loading": false,
+    "characterSource": "glb",
+    "characterError": null,
+    "characterHeight": 0.31000000000000005,
+    "characterRawHeight": 0.19999999999999998,
+    "characterTrianglesBefore": 299966,
+    "characterTrianglesAfter": 50000,
+    "treeReference": 0.46,
+    "flagReady": true,
+    "flagSource": "glb",
+    "flagError": null,
+    "flagHeight": 0.235,
+    "mode": "idle",
+    "walking": false,
+    "arrived": false,
+    "dir": [
+      -0.589907328965422,
+      0.6276165260791599,
+      0.5080421630388651
+    ],
+    "faceDir": [
+      -0.6840429269657958,
+      -0.7227486449894882,
+      0.09858838792639531
+    ],
+    "targetDir": null,
+    "angleToTarget": null,
+    "totalAngle": null,
+    "walkedAngle": null,
+    "routeVersion": 0,
+    "routeStartDir": null,
+    "dashCount": 0,
+    "dashMeshCount": 0,
+    "stopAngle": 0.075,
+    "hasRing": false,
+    "ringOpacity": 0,
+    "flagVisible": false,
+    "flagChildCount": 1,
+    "uprightDot": 1.0000000000000002,
+    "facingDot": 1,
+    "footGap": 0.008000000000000007,
+    "walkBlend": 0,
+    "walkPhase": 0
+  },
+  "characterClick": {
+    "ready": true,
+    "loading": false,
+    "characterSource": "glb",
+    "characterError": null,
+    "characterHeight": 0.31000000000000005,
+    "characterRawHeight": 0.19999999999999998,
+    "characterTrianglesBefore": 299966,
+    "characterTrianglesAfter": 50000,
+    "treeReference": 0.46,
+    "flagReady": true,
+    "flagSource": "glb",
+    "flagError": null,
+    "flagHeight": 0.235,
+    "mode": "walking",
+    "walking": true,
+    "arrived": false,
+    "dir": [
+      -0.5960419743368498,
+      0.6210879656864235,
+      0.5089044150998595
+    ],
+    "faceDir": [
+      -0.6789542585575591,
+      -0.7282003068373513,
+      0.09351699261921664
+    ],
+    "targetDir": [
+      -0.9004713671851159,
+      -0.060025756825659235,
+      0.43075309098980985
+    ],
+    "angleToTarget": 0.7689379339807084,
+    "totalAngle": 0.7779379339807084,
+    "walkedAngle": 0.009,
+    "routeVersion": 1,
+    "routeStartDir": [
+      -0.589907328965422,
+      0.6276165260791599,
+      0.5080421630388651
+    ],
+    "dashCount": 13,
+    "dashMeshCount": 1,
+    "stopAngle": 0.075,
+    "hasRing": true,
+    "ringOpacity": 0.6618734882989238,
+    "flagVisible": true,
+    "flagChildCount": 1,
+    "uprightDot": 0.9999835339736963,
+    "facingDot": 1,
+    "footGap": 0.008000000000000007,
+    "walkBlend": 0.3934693402873666,
+    "walkPhase": 0.525
+  },
+  "characterMidWalk": {
+    "ready": true,
+    "loading": false,
+    "characterSource": "glb",
+    "characterError": null,
+    "characterHeight": 0.31000000000000005,
+    "characterRawHeight": 0.19999999999999998,
+    "characterTrianglesBefore": 299966,
+    "characterTrianglesAfter": 50000,
+    "treeReference": 0.46,
+    "flagReady": true,
+    "flagSource": "glb",
+    "flagError": null,
+    "flagHeight": 0.235,
+    "mode": "walking",
+    "walking": true,
+    "arrived": false,
+    "dir": [
+      -0.6546530570616151,
+      0.5531246697621658,
+      0.5152499146825519
+    ],
+    "faceDir": [
+      -0.6226349614860188,
+      -0.7810755710550725,
+      0.047398913872533456
+    ],
+    "targetDir": [
+      -0.9004713671851159,
+      -0.060025756825659235,
+      0.43075309098980985
+    ],
+    "angleToTarget": 0.6789379339807085,
+    "totalAngle": 0.7779379339807084,
+    "walkedAngle": 0.09899999999999987,
+    "routeVersion": 1,
+    "routeStartDir": [
+      -0.589907328965422,
+      0.6276165260791599,
+      0.5080421630388651
+    ],
+    "dashCount": 13,
+    "dashMeshCount": 1,
+    "stopAngle": 0.075,
+    "hasRing": true,
+    "ringOpacity": 0.7776490161775674,
+    "flagVisible": true,
+    "flagChildCount": 1,
+    "uprightDot": 0.999829689379123,
+    "facingDot": 0.9999999999999997,
+    "footGap": 0.008000000000000451,
+    "walkBlend": 0.995913228561536,
+    "walkPhase": 5.775
+  },
+  "characterReplan": {
+    "ready": true,
+    "loading": false,
+    "characterSource": "glb",
+    "characterError": null,
+    "characterHeight": 0.31000000000000005,
+    "characterRawHeight": 0.19999999999999998,
+    "characterTrianglesBefore": 299966,
+    "characterTrianglesAfter": 50000,
+    "treeReference": 0.46,
+    "flagReady": true,
+    "flagSource": "glb",
+    "flagError": null,
+    "flagHeight": 0.235,
+    "mode": "walking",
+    "walking": true,
+    "arrived": false,
+    "dir": [
+      -0.7121075491603307,
+      0.4765807906689093,
+      0.5155323349648058
+    ],
+    "faceDir": [
+      -0.6449055405466414,
+      -0.7342625338223779,
+      -0.21202682659745087
+    ],
+    "targetDir": [
+      -0.9550379828736094,
+      -0.044888947943007,
+      0.29306557904550584
+    ],
+    "angleToTarget": 0.6270170003254619,
+    "totalAngle": 0.6360170003254622,
+    "walkedAngle": 0.009,
+    "routeVersion": 2,
+    "routeStartDir": [
+      -0.7062746374900476,
+      0.48316976286903696,
+      0.517419671724395
+    ],
+    "dashCount": 11,
+    "dashMeshCount": 1,
+    "stopAngle": 0.075,
+    "hasRing": true,
+    "ringOpacity": 0.8081008664338464,
+    "flagVisible": true,
+    "flagChildCount": 1,
+    "uprightDot": 0.9998755380606801,
+    "facingDot": 0.9999999999999999,
+    "footGap": 0.008000000000000007,
+    "walkBlend": 0.9999802626938532,
+    "walkPhase": 11.374650000000035
+  },
+  "characterReplanDelta": {
+    "startShift": 0.008999999999993064,
+    "oldStartShift": 0.18599399999999988,
+    "oldTargetShift": 0.14901526636502735
+  },
+  "characterArrived": {
+    "ready": true,
+    "loading": false,
+    "characterSource": "glb",
+    "characterError": null,
+    "characterHeight": 0.31000000000000005,
+    "characterRawHeight": 0.19999999999999998,
+    "characterTrianglesBefore": 299966,
+    "characterTrianglesAfter": 50000,
+    "treeReference": 0.46,
+    "flagReady": true,
+    "flagSource": "glb",
+    "flagError": null,
+    "flagHeight": 0.235,
+    "mode": "idle",
+    "walking": false,
+    "arrived": true,
+    "dir": [
+      -0.9445293126766319,
+      0.020742081436941562,
+      0.3277714806878001
+    ],
+    "faceDir": [
+      -0.1756835088831543,
+      -0.8751231254329438,
+      -0.45088226849032176
+    ],
+    "targetDir": [
+      -0.9550379828736094,
+      -0.044888947943007,
+      0.29306557904550584
+    ],
+    "angleToTarget": 0.07499999999999633,
+    "totalAngle": 0.6360170003254622,
+    "walkedAngle": 0.5610170003254622,
+    "routeVersion": 2,
+    "routeStartDir": [
+      -0.7062746374900476,
+      0.48316976286903696,
+      0.517419671724395
+    ],
+    "dashCount": 11,
+    "dashMeshCount": 1,
+    "stopAngle": 0.075,
+    "hasRing": true,
+    "ringOpacity": 0.85423958463904,
+    "flagVisible": true,
+    "flagChildCount": 1,
+    "uprightDot": 0.9999999999999999,
+    "facingDot": 0.9999999999999998,
+    "footGap": 0.008000000000000451,
+    "walkBlend": 3.3766093187809624e-22,
+    "walkPhase": 43.4626499999999
+  },
+  "characterRingPulse": {
+    "samples": [
+      0.941,
+      0.952,
+      0.868,
+      0.745
+    ],
+    "range": 0.206
+  },
+  "characterCleared": {
+    "ready": true,
+    "loading": false,
+    "characterSource": "glb",
+    "characterError": null,
+    "characterHeight": 0.31000000000000005,
+    "characterRawHeight": 0.19999999999999998,
+    "characterTrianglesBefore": 299966,
+    "characterTrianglesAfter": 50000,
+    "treeReference": 0.46,
+    "flagReady": true,
+    "flagSource": "glb",
+    "flagError": null,
+    "flagHeight": 0.235,
+    "mode": "idle",
+    "walking": false,
+    "arrived": false,
+    "dir": [
+      -0.9445293126766319,
+      0.020742081436941562,
+      0.3277714806878001
+    ],
+    "faceDir": [
+      -0.1756835088831543,
+      -0.8751231254329438,
+      -0.45088226849032176
+    ],
+    "targetDir": null,
+    "angleToTarget": null,
+    "totalAngle": null,
+    "walkedAngle": null,
+    "routeVersion": 3,
+    "routeStartDir": null,
+    "dashCount": 0,
+    "dashMeshCount": 0,
+    "stopAngle": 0.075,
+    "hasRing": false,
+    "ringOpacity": 0,
+    "flagVisible": false,
+    "flagChildCount": 1,
+    "uprightDot": 0.9999999999999999,
+    "facingDot": 1,
+    "footGap": 0.008000000000000451,
+    "walkBlend": 3.196454516150468e-24,
+    "walkPhase": 43.4626499999999
   },
   "desktopErrors": [],
   "mobile": {
@@ -610,8 +956,8 @@
       "adaptiveScale": 1,
       "qualityReductions": 0,
       "render": {
-        "calls": 14,
-        "triangles": 164752,
+        "calls": 16,
+        "triangles": 196754,
         "pixelRatio": 1.5
       }
     },
@@ -743,7 +1089,7 @@
       "planetAngle": 0.5021031596311463
     },
     "pinch": {
-      "zoom": 0.742,
+      "zoom": 0.753,
       "targetZoom": 0.722
     }
   },
@@ -856,6 +1202,14 @@
     "greenTerrainReliefStrengthened": true,
     "desertDuneReliefStrengthened": true,
     "desertMesaLandformsPresent": true,
+    "characterModelSizedAndGrounded": true,
+    "characterMeshOptimized": true,
+    "surfaceClickStartsNavigation": true,
+    "characterFollowsSphereArc": true,
+    "surfaceClickReplansFromCurrentPoint": true,
+    "characterStopsAtFlag": true,
+    "targetRingPulses": true,
+    "characterRouteClearsCleanly": true,
     "followsOrdered": true,
     "followsMatchParams": true,
     "dragReturns": true,

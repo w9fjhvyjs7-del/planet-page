@@ -95,6 +95,15 @@ const errors = () => cdp.events.filter(e =>
   (e.method === 'Log.entryAdded' && e.params.entry.level === 'error') ||
   (e.method === 'Runtime.consoleAPICalled' && e.params.type === 'error')
 ).map(e => e.params.exceptionDetails?.text || e.params.entry?.text || JSON.stringify(e.params.args));
+const waitCharacter = async () => {
+  const started = Date.now();
+  while (Date.now() - started < 20000) {
+    const s = await cdp.evaluate('window.__planetDebug.getCharacterState()');
+    if (s.ready && s.flagReady) return s;
+    await sleep(100);
+  }
+  throw new Error('Character or flag model did not finish loading');
+};
 const readState = () => cdp.evaluate(`({
   state: window.__planetDebug.getState(),
   config: window.__planetDebug.getConfig(),
@@ -104,6 +113,8 @@ const readState = () => cdp.evaluate(`({
   planet: window.__planetDebug.getPlanetMetrics()
 })`);
 const angleBetween = (a, b) => 2 * Math.acos(Math.min(1, Math.abs(a.reduce((s,v,i)=>s+v*b[i],0))));
+const directionAngle = (a, b) =>
+  Math.acos(Math.min(1, Math.max(-1, a.reduce((s,v,i)=>s+v*b[i],0))));
 const drain = async (label, dx, dy, steps = 12, stepMs = 28, settleMs = 220) => {
   const x0 = 720, y0 = 450;
   await cdp.send('Input.dispatchMouseEvent', { type:'mouseMoved', x:x0, y:y0, button:'none', buttons:0 });
@@ -118,7 +129,7 @@ const drain = async (label, dx, dy, steps = 12, stepMs = 28, settleMs = 220) => 
 /* ---------- B. desktop ---------- */
 await cdp.setViewport(1440, 900, { mobile:false, dpr:1 });
 await cdp.send('Emulation.setEmulatedMedia', { features:[{ name:'prefers-reduced-motion', value:'no-preference' }] });
-await cdp.reload(); await sleep(450); clearErrors();
+await cdp.reload(); clearErrors(); await waitCharacter(); await sleep(450);
 const d0 = await readState();
 results.cloudAdjustments = {
   sizeScales: { ...d0.config.params.cloudSizeScale },
@@ -355,12 +366,59 @@ results.restDrift = {
     };
   }
 }
+
+/* ---------- B2. character navigation ---------- */
+{
+  const clickAt = async (x, y) => {
+    await cdp.send('Input.dispatchMouseEvent', { type:'mouseMoved', x, y, button:'none', buttons:0 });
+    await cdp.send('Input.dispatchMouseEvent', { type:'mousePressed', x, y, button:'left', buttons:1, clickCount:1 });
+    await sleep(45);
+    await cdp.send('Input.dispatchMouseEvent', { type:'mouseReleased', x, y, button:'left', buttons:0, clickCount:1 });
+  };
+  results.characterInitial = await cdp.evaluate('window.__planetDebug.getCharacterState()');
+  await cdp.screenshot('qa/final-character-initial.png');
+
+  await clickAt(720, 450);
+  await sleep(120);
+  results.characterClick = await cdp.evaluate('window.__planetDebug.getCharacterState()');
+  results.characterMidWalk = await cdp.evaluate('window.__planetDebug.advanceCharacter(0.45)');
+  await sleep(140);
+  await cdp.screenshot('qa/final-character-walk.png');
+
+  const beforeReplan = await cdp.evaluate('window.__planetDebug.getCharacterState()');
+  await clickAt(680, 470);
+  await sleep(180);
+  results.characterReplan = await cdp.evaluate('window.__planetDebug.getCharacterState()');
+  results.characterReplanDelta = {
+    startShift: directionAngle(beforeReplan.dir, results.characterReplan.routeStartDir),
+    oldStartShift: directionAngle(beforeReplan.routeStartDir, results.characterReplan.routeStartDir),
+    oldTargetShift: directionAngle(beforeReplan.targetDir, results.characterReplan.targetDir),
+  };
+  results.characterArrived = await cdp.evaluate('window.__planetDebug.advanceCharacter(8)');
+  await sleep(160);
+  await cdp.screenshot('qa/final-character-arrived.png');
+
+  const ringSamples = [];
+  for (const offset of [0, 0.35, 0.7, 1.05]) {
+    const s = await cdp.evaluate(`window.__planetDebug.advanceCharacter(0.004, ${offset})`);
+    ringSamples.push(s.ringOpacity);
+  }
+  results.characterRingPulse = {
+    samples: ringSamples.map(v => +v.toFixed(3)),
+    range: +(Math.max(...ringSamples) - Math.min(...ringSamples)).toFixed(3),
+  };
+  results.characterCleared = await cdp.evaluate(`(()=>{
+    window.__planetDebug.clearCharacterDestination();
+    return window.__planetDebug.getCharacterState();
+  })()`);
+  await sleep(100);
+}
 results.desktopErrors = errors();
 
 /* ---------- C. mobile ---------- */
 clearErrors();
 await cdp.setViewport(390, 844, { mobile:true, dpr:2 });
-await cdp.reload(); await sleep(400);
+await cdp.reload(); await waitCharacter(); await sleep(400);
 const m0 = await readState();
 await cdp.screenshot('qa/final-mobile.png');
 results.mobile = {
@@ -423,7 +481,7 @@ for (const cfg of [
 ]) {
   clearErrors();
   await cdp.setViewport(cfg.w, cfg.h, { mobile:cfg.mobile, dpr:cfg.dpr });
-  await cdp.reload(); await sleep(350);
+  await cdp.reload(); await waitCharacter(); await sleep(350);
   const s = await readState();
   if (cfg.shot) await cdp.screenshot('qa/final-desktop-1920.png');
   results.viewports[cfg.name] = {
@@ -438,7 +496,7 @@ for (const cfg of [
 clearErrors();
 await cdp.setViewport(1440, 900, { mobile:false, dpr:1 });
 await cdp.send('Emulation.setEmulatedMedia', { features:[{ name:'prefers-reduced-motion', value:'reduce' }] });
-await cdp.reload(); await sleep(350);
+await cdp.reload(); await waitCharacter(); await sleep(350);
 const rA = await readState(); await sleep(900); const rB = await readState();
 results.reducedMotion = {
   reduceMotion:rB.config.reduceMotion,
@@ -448,7 +506,7 @@ results.reducedMotion = {
 };
 await cdp.send('Emulation.setEmulatedMedia', { features:[{ name:'prefers-reduced-motion', value:'no-preference' }] });
 await cdp.setViewport(1440, 900, { mobile:false, dpr:1 });
-await cdp.reload(); await sleep(300);
+await cdp.reload(); await waitCharacter(); await sleep(300);
 
 /* ---------- summary ---------- */
 const exp = results.renderInfo.config.params;
@@ -528,6 +586,64 @@ const checks = {
     results.terrain.duneReliefRange >= 0.1 &&
     results.terrain.heightRange >= 0.22,
   desertMesaLandformsPresent: results.terrain.desertMesaShare >= 0.08,
+  characterModelSizedAndGrounded:
+    results.characterInitial.ready &&
+    results.characterInitial.characterSource === 'glb' &&
+    results.characterInitial.characterHeight >= 0.25 &&
+    results.characterInitial.characterHeight <= 0.35 &&
+    results.characterInitial.characterHeight < results.characterInitial.treeReference &&
+    results.characterInitial.uprightDot > 0.999 &&
+    results.characterInitial.footGap >= 0.005 &&
+    results.characterInitial.footGap <= 0.02 &&
+    results.characterInitial.mode === 'idle' &&
+    results.characterInitial.targetDir === null,
+  characterMeshOptimized:
+    results.characterInitial.characterTrianglesBefore > 200000 &&
+    results.characterInitial.characterTrianglesAfter >= 5000 &&
+    results.characterInitial.characterTrianglesAfter <= 60000 &&
+    results.characterInitial.characterTrianglesAfter <
+      results.characterInitial.characterTrianglesBefore * 0.25,
+  surfaceClickStartsNavigation:
+    results.characterClick.walking === true &&
+    results.characterClick.routeVersion === 1 &&
+    results.characterClick.dashCount >= 4 &&
+    results.characterClick.hasRing === true &&
+    results.characterClick.flagVisible === true &&
+    results.characterClick.flagChildCount === 1,
+  characterFollowsSphereArc:
+    results.characterMidWalk.mode === 'walking' &&
+    results.characterMidWalk.walkedAngle > 0.02 &&
+    results.characterMidWalk.angleToTarget > 0.2 &&
+    Math.abs(
+      results.characterMidWalk.totalAngle -
+        directionAngle(results.characterMidWalk.routeStartDir, results.characterMidWalk.targetDir),
+    ) < 1e-4 &&
+    results.characterMidWalk.uprightDot > 0.99,
+  surfaceClickReplansFromCurrentPoint:
+    results.characterReplan.walking === true &&
+    results.characterReplan.routeVersion === 2 &&
+    results.characterReplan.dashCount >= 3 &&
+    results.characterReplan.dashMeshCount === 1 &&
+    results.characterReplan.flagChildCount === 1 &&
+    results.characterReplanDelta.startShift < 0.08 &&
+    results.characterReplanDelta.oldStartShift > 0.03 &&
+    results.characterReplanDelta.oldTargetShift > 0.001,
+  characterStopsAtFlag:
+    results.characterArrived.mode === 'idle' &&
+    results.characterArrived.arrived === true &&
+    Math.abs(results.characterArrived.angleToTarget - results.characterArrived.stopAngle) < 0.002 &&
+    results.characterArrived.uprightDot > 0.999 &&
+    results.characterArrived.facingDot > 0.999 &&
+    results.characterArrived.hasRing === true &&
+    results.characterArrived.flagVisible === true &&
+    results.characterArrived.walkBlend < 0.05,
+  targetRingPulses: results.characterRingPulse.range > 0.1,
+  characterRouteClearsCleanly:
+    results.characterCleared.targetDir === null &&
+    results.characterCleared.dashCount === 0 &&
+    results.characterCleared.dashMeshCount === 0 &&
+    results.characterCleared.hasRing === false &&
+    results.characterCleared.flagVisible === false,
   followsOrdered: ['sky','far','mid','near'].every((k,i,arr) => i===0 || results.drag.layerRatios[k].yaw > results.drag.layerRatios[arr[i-1]].yaw),
   followsMatchParams: ['sky','far','mid','near'].every(k => Math.abs(results.drag.layerRatios[k].yaw - exp.follow[({sky:'sky',far:'farCloud',mid:'midCloud',near:'nearCloud'})[k]]) < 0.002),
   dragReturns: results.returnSequence.every((s,i,a) => i===0 || Math.abs(s.yaw) <= Math.abs(a[i-1].yaw) + 0.002),

@@ -13,6 +13,7 @@ import {
   createDesertField,
   desertMask,
 } from './terrain.js';
+import { createCharacterNavigation } from './character.js';
 
 /* ================================================================== */
 /* 基础设置                                                             */
@@ -302,6 +303,12 @@ skyRig.add(starField);
 
 const riverField = createRiverField(compact ? 300 : 420);
 const desertField = createDesertField(0.3, 4096);
+
+function terrainHeightAt(direction) {
+  const river = nearestRiver(riverField, direction.x, direction.y, direction.z);
+  const dryness = desertMask(desertField, direction.x, direction.y, direction.z, 0.026);
+  return terrainSample(direction.x, direction.y, direction.z, river, dryness).height;
+}
 
 function makeWeldedIcosphere(detail) {
   const source = new THREE.IcosahedronGeometry(1, detail);
@@ -1980,6 +1987,27 @@ function updateSurfaceClouds(time) {
 updateSurfaceClouds(0);
 
 /* ================================================================== */
+/* 小人与球面导航：点击地表 → 红旗 + 光圈 + 虚线 → 球面弧线行走             */
+/* ================================================================== */
+
+const characterNavigation = createCharacterNavigation({
+  planetRoot,
+  planetMesh,
+  camera,
+  canvas,
+  planetRadius: PLANET_RADIUS,
+  terrainHeightAt,
+  startDirection: VIEW_FRONT.clone()
+    .addScaledVector(VIEW_RIGHT, -0.26)
+    .addScaledVector(VIEW_UP, 0.95)
+    .normalize(),
+  initialFaceHint: VIEW_FRONT,
+  isReducedMotion: () => reduceMotion,
+  compact,
+  referenceTreeSize: TREE_SIZE,
+});
+
+/* ================================================================== */
 /* 交互：拖动自由旋转星球（带惯性）；视角视差、阻尼回弹、滚轮与双指缩放          */
 /* ================================================================== */
 
@@ -1996,6 +2024,7 @@ const state = {
   velY: 0,
   lastMoveAt: 0,
   lastMoveSeenAt: 0,
+  tap: null,
 };
 
 const planetStepY = new THREE.Quaternion();
@@ -2040,6 +2069,7 @@ function clearInteraction() {
   state.dragging = false;
   state.dragId = null;
   state.pinch = null;
+  state.tap = null;
   state.velX = 0;
   state.velY = 0;
   view.targetYaw = 0;
@@ -2058,6 +2088,13 @@ canvas.addEventListener('pointerdown', (event) => {
   state.pointers.set(event.pointerId, { x: event.clientX, y: event.clientY });
 
   if (state.pointers.size === 1) {
+    state.tap = {
+      id: event.pointerId,
+      x: event.clientX,
+      y: event.clientY,
+      moved: false,
+      multi: false,
+    };
     state.dragging = true;
     state.dragId = event.pointerId;
     state.pinch = null;
@@ -2069,6 +2106,7 @@ canvas.addEventListener('pointerdown', (event) => {
     state.velY = 0;
     canvas.classList.add('is-dragging');
   } else if (state.pointers.size === 2) {
+    if (state.tap) state.tap.multi = true;
     state.dragging = false;
     state.dragId = null;
     state.velX = 0;
@@ -2085,6 +2123,14 @@ canvas.addEventListener('pointermove', (event) => {
   if (!tracked) return;
   tracked.x = event.clientX;
   tracked.y = event.clientY;
+  if (
+    state.tap &&
+    state.tap.id === event.pointerId &&
+    !state.tap.moved &&
+    Math.hypot(event.clientX - state.tap.x, event.clientY - state.tap.y) > 6
+  ) {
+    state.tap.moved = true;
+  }
 
   if (state.pinch && state.pointers.size >= 2) {
     event.preventDefault();
@@ -2127,6 +2173,16 @@ canvas.addEventListener('pointermove', (event) => {
 
 function releasePointer(event) {
   if (!state.pointers.has(event.pointerId)) return;
+  const tap = state.tap;
+  const isTap = Boolean(
+    tap &&
+      tap.id === event.pointerId &&
+      !tap.moved &&
+      !tap.multi &&
+      state.pointers.size === 1 &&
+      event.type === 'pointerup',
+  );
+  state.tap = null;
   state.pointers.delete(event.pointerId);
   try {
     if (canvas.hasPointerCapture(event.pointerId)) {
@@ -2171,6 +2227,7 @@ function releasePointer(event) {
     }
     canvas.classList.remove('is-dragging');
   }
+  if (isTap) characterNavigation.handleTap(event.clientX, event.clientY);
 }
 
 canvas.addEventListener('pointerup', releasePointer);
@@ -2393,6 +2450,7 @@ function frame(now) {
 
   updateClouds(dt, elapsedTime);
   updateSurfaceClouds(elapsedTime);
+  characterNavigation.update(dt, elapsedTime);
   const colorOffset = -((elapsedTime * (reduceMotion ? 0.008 : 0.052)) % 1);
   const normalOffset = -((elapsedTime * (reduceMotion ? 0.006 : 0.038)) % 1);
   const glintOffset = -((elapsedTime * (reduceMotion ? 0.008 : 0.061)) % 1);
@@ -2464,6 +2522,30 @@ const debug = {
   },
   getCloudClearanceAudit() {
     return cloudClearanceAudit();
+  },
+  getCharacterState() {
+    return characterNavigation.getState();
+  },
+  getCharacterScreenPoint(direction) {
+    const d = new THREE.Vector3(direction[0], direction[1], direction[2]).normalize();
+    return characterNavigation.screenPointForDirection(d);
+  },
+  setCharacterDestination(direction) {
+    return characterNavigation.setDestinationFromArray(direction);
+  },
+  clearCharacterDestination() {
+    characterNavigation.clearDestination();
+  },
+  advanceCharacter(seconds, timeOffset = 0) {
+    let time = elapsedTime + (Number(timeOffset) || 0);
+    let remaining = Math.max(0, Number(seconds) || 0);
+    while (remaining > 0) {
+      const step = Math.min(0.016, remaining);
+      characterNavigation.update(step, time);
+      remaining -= step;
+      time += step;
+    }
+    return characterNavigation.getState();
   },
   getConfig() {
     const cloudsByLayer = {
