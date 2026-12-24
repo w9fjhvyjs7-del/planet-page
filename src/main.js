@@ -43,6 +43,7 @@ const TUNING = {
   cloudSpread: { far: 1.16, mid: 1.0 }, // 云层横向分布范围倍率
   cloudViewTilt: { far: 0.462, mid: 0.748, near: 1.045 }, // 上下观察云朵的俯仰角倍率（上一版 +10%）
   cameraDistanceScale: 1.587, // 在上一版 1.38 基础上再拉远 15%（1.38 × 1.15）
+  planetSizeScale: 1.1, // 星球与贴地地形的可见尺寸放大 10%（相机距离不变）
   dragSensitivity: 6.2, // 整条视口长边约对应 6.2 rad，与上一版自由旋转手感一致
   inertiaDecay: 2.6, // 松手后自由旋转的惯性衰减速度
   damping: 11, // 视角 lerp 阻尼（越大越快）
@@ -139,6 +140,7 @@ camera.position.set(0, 0, baseDistance);
 
 const planetRoot = new THREE.Group();
 planetRoot.name = 'planet-root';
+planetRoot.scale.setScalar(TUNING.planetSizeScale);
 scene.add(planetRoot);
 
 /* ================================================================== */
@@ -347,8 +349,11 @@ const sandStops = [
   { at: 0.86, color: new THREE.Color('#e3c885') },
   { at: 1.0, color: new THREE.Color('#eed699') },
 ];
-const sandShade = new THREE.Color('#a27d49');
-const sandLight = new THREE.Color('#f0d996');
+const sandShade = new THREE.Color('#906b3f');
+const sandLight = new THREE.Color('#f6e3ab');
+const mesaRock = new THREE.Color('#b78655');
+const mesaRockLight = new THREE.Color('#d9ad76');
+const mesaRockShade = new THREE.Color('#8d633f');
 const oasisBankTint = new THREE.Color('#7ea85e');
 const scrubTint = new THREE.Color('#a6b15c');
 const desertScratch = new THREE.Color();
@@ -378,10 +383,13 @@ function terrainTint(x, y, z, sample, river, dryness, out) {
   out.lerp(micro >= 0 ? freshLime : deepGreen, clamp(Math.abs(micro) * 0.11, 0, 0.05));
 
   const hillLight = clamp(
-    sample.hill * 0.38 + smoothstep(0.105, 0.18, sample.baseHeight) * 0.22,
+    sample.hill * 0.36 +
+      smoothstep(0.13, 0.27, sample.baseHeight) * 0.14 +
+      sample.greenRelief * 1.9,
     0,
-    0.4,
+    0.55,
   );
+  out.lerp(deepGreen, clamp(-sample.low * 0.42, 0, 0.17));
   out.lerp(hillGlow, hillLight);
 
   if (river) {
@@ -399,18 +407,23 @@ function terrainTint(x, y, z, sample, river, dryness, out) {
     desertColor.lerp(sandShade, clamp(-sandPatch * 0.3, 0, 0.24));
     desertColor.lerp(
       sandLight,
-      clamp(sample.hill * 0.44 + smoothstep(0.105, 0.18, sample.baseHeight) * 0.22, 0, 0.42),
+      clamp(sample.hill * 0.32 + smoothstep(0.14, 0.27, sample.baseHeight) * 0.13, 0, 0.34),
     );
     desertColor.lerp(
       micro >= 0 ? sandLight : sandShade,
       clamp(Math.abs(micro) * 0.1, 0, 0.045),
     );
-    const dunePhase =
-      (x * 0.58 + y * 0.64 + z * 0.5) * 15 + sandField * 5 + sandPatch * 2.2;
-    const dune = Math.sin(dunePhase);
-    const duneMask = 0.45 + 0.55 * smoothstep(-0.18, 0.24, sandPatch);
-    if (dune >= 0) desertColor.lerp(sandLight, dune * 0.15 * duneMask);
-    else desertColor.lerp(sandShade, -dune * 0.115 * duneMask);
+    // 直接使用地形高度中的沙丘剖面给迎风坡 / 背风坡上色，让颜色起伏与几何起伏对齐。
+    if (sample.dune >= 0) desertColor.lerp(sandLight, sample.dune * 0.46);
+    else desertColor.lerp(sandShade, -sample.dune * 0.4);
+    desertColor.lerp(sandLight, smoothstep(0.56, 0.94, sample.dune) * 0.2);
+    if (sample.mesa > 0.01) {
+      const mesa = clamp(sample.mesa, 0, 1);
+      desertColor.lerp(mesaRock, mesa * 0.56);
+      desertColor.lerp(mesaRockLight, mesa * smoothstep(0.2, 0.8, sample.hill) * 0.26);
+      desertColor.lerp(mesaRockShade, mesa * (1 - mesa) * 4 * 0.2);
+      desertColor.lerp(sandLight, sample.duneRipple * mesa * 0.035);
+    }
     if (river) {
       const bank =
         1 - smoothstep(river.halfWidth + 0.014, river.halfWidth + 0.064, river.angle);
@@ -434,8 +447,8 @@ function buildPlanetGeometry() {
     const y = positions.getY(i);
     const z = positions.getZ(i);
     const river = nearestRiver(riverField, x, y, z);
-    const sample = terrainSample(x, y, z, river);
     const dryness = desertMask(desertField, x, y, z, 0.026);
+    const sample = terrainSample(x, y, z, river, dryness);
     const radius = PLANET_RADIUS + sample.height;
 
     positions.setXYZ(i, x * radius, y * radius, z * radius);
@@ -657,10 +670,13 @@ function buildRiverGeometry(field) {
     side.crossVectors(tangent, centerDir).normalize();
 
     const width = field.halves[ringIndex];
-    const centerSample = terrainSample(centerDir.x, centerDir.y, centerDir.z, {
-      angle: 0,
-      halfWidth: width,
-    });
+    const centerSample = terrainSample(
+      centerDir.x,
+      centerDir.y,
+      centerDir.z,
+      { angle: 0, halfWidth: width },
+      desertMask(desertField, centerDir.x, centerDir.y, centerDir.z, 0.026),
+    );
     const waterRadius = PLANET_RADIUS + centerSample.height + 0.02;
 
     for (let j = 0; j < cross; j++) {
@@ -1033,7 +1049,8 @@ function buildTrees() {
 
     acceptedDirs.push(dir.clone());
 
-    const sample = terrainSample(dir.x, dir.y, dir.z, river);
+    const terrainDryness = desertMask(desertField, dir.x, dir.y, dir.z, 0.026);
+    const sample = terrainSample(dir.x, dir.y, dir.z, river, terrainDryness);
     const typeRoll = rng() + (sample.hill > 0.36 ? 0.08 : 0);
     const type = typeRoll < 0.47 ? 'round' : typeRoll < 0.74 ? 'pine' : 'slender';
     treeSamples.push({ x: dir.x, y: dir.y, z: dir.z, type });
@@ -1268,6 +1285,7 @@ const atmosphereMesh = new THREE.Mesh(
   atmosphereMaterial,
 );
 atmosphereMesh.name = 'atmosphere';
+atmosphereMesh.scale.setScalar(TUNING.planetSizeScale);
 atmosphereMesh.renderOrder = 2;
 scene.add(atmosphereMesh);
 
@@ -2352,6 +2370,7 @@ const debug = {
       pointers: state.pointers.size,
       baseDistance,
       aspect,
+      planetScale: planetRoot.scale.x,
       adaptiveScale,
       qualityReductions,
       render: {
@@ -2359,6 +2378,16 @@ const debug = {
         triangles: renderer.info.render.triangles,
         pixelRatio: renderer.getPixelRatio(),
       },
+    };
+  },
+  getPlanetMetrics() {
+    if (!planetMesh.geometry.boundingSphere) planetMesh.geometry.computeBoundingSphere();
+    const localRadius = planetMesh.geometry.boundingSphere.radius;
+    return {
+      scale: planetRoot.scale.x,
+      localRadius,
+      worldRadius: localRadius * planetRoot.scale.x,
+      atmosphereScale: atmosphereMesh.scale.x,
     };
   },
   getConfig() {

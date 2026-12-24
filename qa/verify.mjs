@@ -1,5 +1,5 @@
 import { connectPage, sleep } from './cdp.mjs';
-import { createDesertField, desertMask, createRng, TAU } from '../src/terrain.js';
+import { createDesertField, desertMask, createRng, TAU, terrainSample } from '../src/terrain.js';
 import { writeFile } from 'node:fs/promises';
 
 const cdp = await connectPage();
@@ -49,6 +49,46 @@ const results = {};
   };
 }
 
+/* ---------- A2. relief audit: stronger green ridges, dunes and desert mesas ---------- */
+{
+  const field = createDesertField(0.3, 4096);
+  const samples = 24000;
+  const heights = [], greenHeights = [], desertHeights = [], greenRelief = [], duneRelief = [];
+  let desertCount = 0, mesaDesert = 0;
+  for (let i = 0; i < samples; i++) {
+    const y = 1 - (2 * (i + 0.5)) / samples;
+    const r = Math.sqrt(1 - y * y);
+    const a = i * 2.399963229728653;
+    const x = Math.cos(a) * r, z = Math.sin(a) * r;
+    const dryness = desertMask(field, x, y, z, 0.026);
+    const s = terrainSample(x, y, z, null, dryness);
+    heights.push(s.height);
+    if (dryness > 0.5) {
+      desertCount++;
+      desertHeights.push(s.height);
+      duneRelief.push(s.duneRelief);
+      if (s.mesa > 0.5) mesaDesert++;
+    } else {
+      greenHeights.push(s.height);
+      greenRelief.push(s.greenRelief);
+    }
+  }
+  const mean = (a) => a.reduce((sum, v) => sum + v, 0) / a.length;
+  const std = (a) => { const m = mean(a); return Math.sqrt(a.reduce((sum, v) => sum + (v - m) ** 2, 0) / a.length); };
+  const hmin = Math.min(...heights), hmax = Math.max(...heights);
+  results.terrain = {
+    samples,
+    heightMin: +hmin.toFixed(4),
+    heightMax: +hmax.toFixed(4),
+    heightRange: +(hmax - hmin).toFixed(4),
+    greenStd: +std(greenHeights).toFixed(4),
+    desertStd: +std(desertHeights).toFixed(4),
+    greenReliefMax: +Math.max(...greenRelief).toFixed(4),
+    duneReliefRange: +(Math.max(...duneRelief) - Math.min(...duneRelief)).toFixed(4),
+    desertMesaShare: +(mesaDesert / desertCount).toFixed(3),
+  };
+}
+
 const clearErrors = () => { cdp.events.length = 0; };
 const errors = () => cdp.events.filter(e =>
   e.method === 'Runtime.exceptionThrown' ||
@@ -60,7 +100,8 @@ const readState = () => cdp.evaluate(`({
   config: window.__planetDebug.getConfig(),
   layers: window.__planetDebug.getLayerTransforms(),
   clouds: window.__planetDebug.getCloudState(),
-  surface: window.__planetDebug.getSurfaceCloudState()
+  surface: window.__planetDebug.getSurfaceCloudState(),
+  planet: window.__planetDebug.getPlanetMetrics()
 })`);
 const angleBetween = (a, b) => 2 * Math.acos(Math.min(1, Math.abs(a.reduce((s,v,i)=>s+v*b[i],0))));
 const drain = async (label, dx, dy, steps = 12, stepMs = 28, settleMs = 220) => {
@@ -100,6 +141,7 @@ results.renderInfo = {
   render: d0.state.render,
   config: d0.config,
 };
+results.planet = d0.planet;
 results.dom = await cdp.evaluate(`({
   skyDiv: Boolean(document.querySelector('#sky')),
   bodyText: document.body.innerText.trim(),
@@ -375,6 +417,18 @@ const checks = {
   cameraPulledBack15Percent:
     Math.abs(exp.cameraDistanceScale - 1.587) < 1e-6 &&
     Math.abs(results.renderInfo.baseDistance - (2 * 1.35 * exp.cameraDistanceScale / Math.tan(17.5 * Math.PI / 180))) < 0.01,
+  planetSizeUp10Percent:
+    Math.abs(exp.planetSizeScale - 1.1) < 1e-6 &&
+    Math.abs(results.planet.scale - 1.1) < 1e-6 &&
+    Math.abs(results.planet.worldRadius / results.planet.localRadius - 1.1) < 1e-6 &&
+    Math.abs(results.planet.atmosphereScale - 1.1) < 1e-6,
+  greenTerrainReliefStrengthened:
+    results.terrain.greenStd >= 0.038 && results.terrain.greenReliefMax >= 0.1,
+  desertDuneReliefStrengthened:
+    results.terrain.desertStd >= 0.032 &&
+    results.terrain.duneReliefRange >= 0.1 &&
+    results.terrain.heightRange >= 0.22,
+  desertMesaLandformsPresent: results.terrain.desertMesaShare >= 0.08,
   followsOrdered: ['sky','far','mid','near'].every((k,i,arr) => i===0 || results.drag.layerRatios[k].yaw > results.drag.layerRatios[arr[i-1]].yaw),
   followsMatchParams: ['sky','far','mid','near'].every(k => Math.abs(results.drag.layerRatios[k].yaw - exp.follow[({sky:'sky',far:'farCloud',mid:'midCloud',near:'nearCloud'})[k]]) < 0.002),
   dragReturns: results.returnSequence.every((s,i,a) => i===0 || Math.abs(s.yaw) <= Math.abs(a[i-1].yaw) + 0.002),

@@ -161,11 +161,12 @@ export function nearestRiver(field, x, y, z) {
 }
 
 /* ------------------------------------------------------------------ */
-/* 地表高度：平缓低噪 + 少量圆润山丘 + 河床浅切                          */
+/* 地表高度：低噪基底 + 圆润山丘 + 绿地山脊 / 草甸丘 + 荒漠沙丘 / 沙海起伏 */
 /* 返回单位球半径方向上的高度偏移，实际半径 = R + height                   */
+/* desert 为该点的荒漠权重（0 = 绿地，1 = 荒漠），与地形着色共用同一掩膜     */
 /* ------------------------------------------------------------------ */
 
-export function terrainSample(x, y, z, river = null) {
+export function terrainSample(x, y, z, river = null, desert = 0) {
   const low = fbm3(x * 1.18 + 3.21, y * 1.18 - 1.83, z * 1.18 + 7.37, 3, 41);
   const zone = fbm3(x * 0.86 - 6.2, y * 0.86 + 2.4, z * 0.86 + 4.1, 2, 97);
   const peakRaw = fbm3(x * 1.72 + 1.3, y * 1.72 + 5.7, z * 1.72 - 2.2, 2, 173);
@@ -173,7 +174,53 @@ export function terrainSample(x, y, z, river = null) {
   const peakK = smoothstep(-0.03, 0.48, peakRaw);
   const hill = zoneK * peakK;
   const detail = fbm3(x * 2.85 + 8.1, y * 2.85 - 3.4, z * 2.85 + 1.6, 2, 229);
-  const baseHeight = 0.054 + 0.045 * low + 0.124 * hill + 0.009 * detail;
+
+  const dryness = clamp(desert, 0, 1);
+  const green = 1 - dryness;
+
+  // 绿地：两道分叉的山脊加上起伏的草甸丘，让坡面不再是平缓圆包。
+  const ridgeRaw = fbm3(x * 2.25 + 5.6, y * 2.25 - 7.1, z * 2.25 + 2.8, 3, 307);
+  const ridge = Math.pow(clamp(1 - Math.abs(ridgeRaw) * 2.05, 0, 1), 1.35);
+  const greenRoll = smoothstep(
+    -0.22,
+    0.48,
+    fbm3(x * 3.15 - 4.3, y * 3.15 + 6.1, z * 3.15 - 1.8, 2, 331),
+  );
+  const greenRelief = green * (0.082 * ridge + 0.06 * greenRoll) * (0.55 + 0.45 * zoneK);
+
+  // 荒漠：沿主风向铺开的不对称沙丘脊、次级沙纹与缓慢起伏的沙海。
+  const duneWarp = fbm3(x * 1.55 - 3.9, y * 1.55 + 7.2, z * 1.55 - 2.5, 2, 383);
+  const dunePhase =
+    (x * 0.742 + y * 0.357 + z * 0.569) * 23 + duneWarp * 2.7;
+  const duneFraction = dunePhase / TAU - Math.floor(dunePhase / TAU);
+  const windward = clamp(duneFraction / 0.72, 0, 1);
+  const leeward = clamp((1 - duneFraction) / 0.28, 0, 1);
+  const duneShape = (Math.min(windward, leeward) - 0.4) * 1.45;
+  const duneStrength =
+    0.42 +
+    0.58 *
+      smoothstep(
+        -0.32,
+        0.34,
+        fbm3(x * 1.65 + 8.3, y * 1.65 - 5.4, z * 1.65 + 2.1, 2, 401),
+      );
+  const duneRipple = Math.sin(dunePhase * 1.82 + 1.35 + duneWarp * 1.4);
+  const dune = clamp(duneShape * duneStrength + duneRipple * 0.11 * duneStrength, -1, 1);
+  const duneSea = fbm3(x * 1.42 + 2.4, y * 1.42 - 7.9, z * 1.42 + 4.5, 2, 419);
+  const mesaField = fbm3(x * 2.7 - 9.1, y * 2.7 + 3.4, z * 2.7 + 6.8, 3, 431);
+  const mesa = smoothstep(0.16, 0.3, mesaField);
+  const mesaRelief = dryness * mesa * (0.03 + 0.01 * low);
+  const duneRelief =
+    dryness * (1 - 0.78 * mesa) * (0.026 + 0.088 * dune + 0.028 * duneSea);
+
+  const baseHeight =
+    0.052 +
+    0.043 * low +
+    0.116 * hill +
+    0.012 * detail +
+    greenRelief +
+    duneRelief +
+    mesaRelief;
 
   let height = baseHeight;
   let carve = 0;
@@ -188,7 +235,18 @@ export function terrainSample(x, y, z, river = null) {
     }
   }
 
-  return { height, baseHeight, hill, low, carve };
+  return {
+    height,
+    baseHeight,
+    hill,
+    low,
+    carve,
+    greenRelief,
+    duneRelief,
+    dune,
+    mesa,
+    duneRipple,
+  };
 }
 
 /* ------------------------------------------------------------------ */
