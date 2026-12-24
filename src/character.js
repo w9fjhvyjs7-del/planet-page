@@ -712,52 +712,129 @@ export function createCharacterNavigation({
   }
 
   /**
-   * 原始 GLB 没有骨骼 / 动画。用顶点权重在着色器里做两段式腿部步态：
-   * - 髋关节（hip）：绕骨盆前后摆腿，左右腿反相；
-   * - 膝关节（knee）：小腿在摆动腿向前时弯膝抬脚，蹬地时基本伸直；
-   * - 手臂：与同侧腿反相摆动；过河小跳时双膝收起迈腿、手臂前摆。
-   * 所有旋转都绕原始模型空间的 X 轴（模型本地向上为 -Z、向前为 +Y）。
+   * 原始 GLB 是融合在一起、没有骨骼的卡通小人。为了让躯干 / 背带裤保持刚性不变形：
+   * - 先用网格连通性分离出左右手臂外壳（连同手），只让手臂绕肩侧枢轴摆动，不牵扯衣身；
+   * - 腿部只作用于短裤裤脚以下（原始高度 h < ~0.23），裤身与躯干完全刚性；
+   * - 小腿在裤脚下方绕膝关节弯折；髋 / 膝角度都控制在小人可承受范围内，避免任何软化拉伸。
    */
+  function computeArmShellWeights(positions, index) {
+    const count = positions.count;
+    const side = new Float32Array(count);
+    if (!index || index.length < 3) return { side, count: 0 };
+    const px = new Float32Array(count);
+    const py = new Float32Array(count);
+    const pz = new Float32Array(count);
+    const rep = new Int32Array(count);
+    const welds = new Map();
+    for (let i = 0; i < count; i++) {
+      const x = positions.getX(i);
+      const y = positions.getY(i);
+      const z = positions.getZ(i);
+      px[i] = x;
+      py[i] = y;
+      pz[i] = z;
+      const key =
+        ((Math.round(x * 1000) + 512) * 1024 + (Math.round(y * 1000) + 512)) * 4096 +
+        (Math.round(z * 1000) + 1600);
+      const prev = welds.get(key);
+      if (prev === undefined) {
+        welds.set(key, i);
+        rep[i] = i;
+      } else {
+        rep[i] = prev;
+      }
+    }
+    const parent = new Int32Array(count);
+    for (let i = 0; i < count; i++) parent[i] = i;
+    const find = (start) => {
+      let a = start;
+      while (parent[a] !== a) a = parent[a];
+      let b = start;
+      while (parent[b] !== b) {
+        const next = parent[b];
+        parent[b] = a;
+        b = next;
+      }
+      return a;
+    };
+    const union = (a, b) => {
+      const ra = find(a);
+      const rb = find(b);
+      if (ra !== rb) parent[rb] = ra;
+    };
+    const cand = new Uint8Array(count);
+    for (let i = 0; i < count; i++) {
+      if (rep[i] !== i) continue;
+      const x = px[i];
+      const y = py[i];
+      const h = -pz[i];
+      if (
+        Math.abs(x) > 0.132 &&
+        Math.abs(x) < 0.26 &&
+        h > 0.225 &&
+        h < 0.66 &&
+        y > -0.11 &&
+        y < 0.07
+      ) {
+        cand[i] = 1;
+      }
+    }
+    for (let t = 0; t < index.length; t += 3) {
+      const a = rep[index[t]];
+      const b = rep[index[t + 1]];
+      const c = rep[index[t + 2]];
+      if (a !== b && cand[a] && cand[b]) union(a, b);
+      if (b !== c && cand[b] && cand[c]) union(b, c);
+      if (c !== a && cand[c] && cand[a]) union(c, a);
+    }
+    const compSize = new Map();
+    for (let i = 0; i < count; i++) {
+      if (rep[i] !== i || !cand[i]) continue;
+      const root = find(i);
+      compSize.set(root, (compSize.get(root) || 0) + 1);
+    }
+    const armRoots = new Set();
+    for (const [root, size] of compSize) {
+      if (size > 500) armRoots.add(root);
+    }
+    if (armRoots.size === 0) return { side, count: 0 };
+    let weighted = 0;
+    for (let i = 0; i < count; i++) {
+      const root = find(rep[i]);
+      if (!armRoots.has(root)) continue;
+      const x = px[i];
+      const h = -pz[i];
+      // 肩部最上缘（与衣身融合处）与靠躯干的内侧收权，让形变集中在被遮挡的接缝里。
+      const weight =
+        (1 - smoothstep(0.6, 0.648, h)) * smoothstep(0.132, 0.158, Math.abs(x));
+      if (weight > 0.001) {
+        side[i] = Math.sign(x) * weight;
+        weighted += 1;
+      }
+    }
+    return { side, count: weighted };
+  }
+
   function installArmSwing(object) {
     const geometry = object.geometry;
     const positions = geometry?.attributes?.position;
     if (!positions || geometry.attributes.armSide) return;
-    const side = new Float32Array(positions.count);
-    const legSide = new Float32Array(positions.count);
-    let armCount = 0;
+    const index = geometry.index?.array || null;
+    const arm = computeArmShellWeights(positions, index);
+    const side = arm.side;
     let legCount = 0;
     for (let i = 0; i < positions.count; i++) {
-      const x = positions.getX(i);
-      const height = -positions.getZ(i);
-      const weight =
-        smoothstep(0.15, 0.225, Math.abs(x)) *
-        smoothstep(0.2, 0.32, height) *
-        (1 - smoothstep(0.77, 0.885, height));
-      side[i] = Math.sign(x) * weight;
-      const nx = Math.abs(x) * 0.175315533;
-      const nh = height * 0.175315533;
-      // 腿在腰部以下，脚掌处允许更宽；中央裤裆区域平滑收权，避免左右腿互相撕扯。
-      const wideAllow = 1 - smoothstep(0.015, 0.035, nh);
-      const xCap = 1 - smoothstep(0.024, 0.036, nx);
-      const legWeight =
-        (1 - smoothstep(0.082, 0.108, nh)) *
-        (wideAllow + (1 - wideAllow) * xCap) *
-        smoothstep(0.004, 0.018, nx) *
-        (1 - Math.abs(side[i]));
-      legSide[i] = Math.sign(x) * legWeight;
-      if (weight > 0.01) armCount += 1;
-      if (legWeight > 0.01) legCount += 1;
+      if (-positions.getZ(i) < 0.228) legCount += 1;
     }
-    metrics.armWeightedVertices += armCount;
+    metrics.armWeightedVertices += arm.count;
     metrics.legWeightedVertices += legCount;
     geometry.setAttribute('armSide', new THREE.BufferAttribute(side, 1));
-    geometry.setAttribute('legSide', new THREE.BufferAttribute(legSide, 1));
     const uniforms = {
       uGaitPhase: { value: 0 },
       uGaitBlend: { value: 0 },
       uJumpPose: { value: 0 },
       uCrouch: { value: 0 },
-      uArmJump: { value: 0 },
+      uArmCrouch: { value: 0 },
     };
     boyArmUniforms.push(uniforms);
     const materials = Array.isArray(object.material) ? object.material : [object.material];
@@ -773,62 +850,69 @@ export function createCharacterNavigation({
             [
               '#include <common>',
               'attribute float armSide;',
-              'attribute float legSide;',
               'uniform float uGaitPhase;',
               'uniform float uGaitBlend;',
               'uniform float uJumpPose;',
               'uniform float uCrouch;',
-              'uniform float uArmJump;',
+              'uniform float uArmCrouch;',
             ].join('\n'),
           )
           .replace(
             '#include <begin_vertex>',
             [
               '#include <begin_vertex>',
+              // 手臂：只旋转已分离出的手臂外壳（模型原始坐标：+Y 朝前、-Z 朝上）。
+              // 正角度绕 X 轴把下垂的肢体向前摆；左右臂由 armSide 的正负区分。
               'if (abs(armSide) > 0.0001) {',
-              '  float armSwing = sin(uGaitPhase) * 0.32 * uGaitBlend * (1.0 - uJumpPose);',
-              '  float swingAngle = armSwing * armSide + uArmJump * clamp(abs(armSide), 0.0, 1.0);',
-              '  float swingC = cos(swingAngle);',
-              '  float swingS = sin(swingAngle);',
-              '  float armDepth = position.y;',
-              '  float armHeight = position.z + 0.78;',
-              '  transformed.y = armDepth * swingC - armHeight * swingS;',
-              '  transformed.z = -0.78 + armDepth * swingS + armHeight * swingC;',
+              '  float armW = abs(armSide);',
+              '  float armSwing = -sin(uGaitPhase) * 0.26 * uGaitBlend * (1.0 - uJumpPose) - 0.40 * uJumpPose;',
+              '  float armAngle = armSide * armSwing + armW * uArmCrouch;',
+              '  float armC = cos(armAngle);',
+              '  float armS = sin(armAngle);',
+              '  float armRy = position.y + 0.038;',
+              '  float armRz = position.z + 0.648;',
+              '  transformed.y = -0.038 + armRy * armC - armRz * armS;',
+              '  transformed.z = -0.648 + armRy * armS + armRz * armC;',
               '}',
-              'if (abs(legSide) > 0.0001) {',
-              '  float sideSign = sign(legSide);',
-              '  float legW = clamp(abs(legSide), 0.0, 1.0);',
+              // 腿：仅短裤下摆以下参与，裤身/躯干保持刚性。
+              'float legH = -position.z;',
+              'float legW = 1.0 - smoothstep(0.200, 0.228, legH);',
+              'if (legW > 0.0001) {',
+              '  float sideSign = sign(position.x);',
               '  float phaseS = sin(uGaitPhase);',
               '  float phaseC = cos(uGaitPhase);',
-              // 步行：右腿在 sin>0 时向前（负角度为向前），膝盖在摆动腿向前经过身体下方时弯起。
-              '  float hipWalk = -sideSign * phaseS * 0.36 * uGaitBlend;',
-              '  float swingDrive = max(0.0, phaseC * sideSign);',
-              '  float kneeWalk = uGaitBlend * (0.07 + 0.82 * swingDrive);',
-              // 小跳：前腿屈髋抬起、小腿收起；后腿向后蹬伸、膝盖微屈。
-              '  float hipJump = sideSign > 0.0 ? -0.62 : 0.34;',
-              '  float kneeJump = sideSign > 0.0 ? 1.02 : 0.58;',
-              '  float hipAngle = mix(hipWalk, hipJump, uJumpPose) - 0.24 * uCrouch;',
-              '  float kneeAngle = mix(kneeWalk, kneeJump, uJumpPose) + 0.58 * uCrouch;',
-              // 膝关节：膝下小腿权重 1，向上在膝关节附近平滑过渡到 0。
-              '  float kneeWeight = 1.0 - smoothstep(0.21, 0.36, -position.z);',
-              '  float kneeC = cos(kneeAngle * kneeWeight);',
-              '  float kneeS = sin(kneeAngle * kneeWeight);',
-              '  float kneeZ = 0.30;',
+              // 步行：左右腿反相前后摆；抬腿向前摆动的半程屈膝（负角度 = 小腿向后收）。
+              '  float hipWalk = sideSign * phaseS * 0.30 * uGaitBlend;',
+              '  float swingDrive = max(0.0, sideSign * phaseC);',
+              '  float kneeWalk = uGaitBlend * (0.05 + 0.62 * pow(swingDrive, 1.25));',
+              // 小跳：右腿在前屈髋收起小腿，左腿在后屈膝后蹬。
+              '  float hipJump = sideSign > 0.0 ? 0.44 : -0.30;',
+              '  float kneeJump = sideSign > 0.0 ? 0.62 : 0.80;',
+              '  float hipAngle = mix(hipWalk, hipJump, uJumpPose) + 0.20 * uCrouch;',
+              '  float kneeAngle = -(mix(kneeWalk, kneeJump, uJumpPose) + 0.42 * uCrouch);',
+              // 先绕膝关节转小腿，再绕短裤内部的髋枢轴转整条腿。
+              '  float kneeW = 1.0 - smoothstep(0.150, 0.195, legH);',
+              '  float ka = kneeAngle * kneeW;',
+              '  float kc = cos(ka);',
+              '  float ks = sin(ka);',
+              '  float ky = position.y + 0.015;',
+              '  float kz = position.z + 0.185;',
               '  vec3 p = position;',
-              '  p.y = position.y * kneeC - (position.z + kneeZ) * kneeS;',
-              '  p.z = -kneeZ + position.y * kneeS + (position.z + kneeZ) * kneeC;',
-              '  float hipZ = 0.54;',
-              '  float hipC = cos(hipAngle * legW);',
-              '  float hipS = sin(hipAngle * legW);',
+              '  p.y = -0.015 + ky * kc - kz * ks;',
+              '  p.z = -0.185 + ky * ks + kz * kc;',
+              '  float hc = cos(hipAngle);',
+              '  float hs = sin(hipAngle);',
+              '  float hy = p.y + 0.015;',
+              '  float hz = p.z + 0.33;',
               '  vec3 leg = p;',
-              '  leg.y = p.y * hipC - (p.z + hipZ) * hipS;',
-              '  leg.z = -hipZ + p.y * hipS + (p.z + hipZ) * hipC;',
+              '  leg.y = -0.015 + hy * hc - hz * hs;',
+              '  leg.z = -0.33 + hy * hs + hz * hc;',
               '  transformed = mix(transformed, leg, legW);',
               '}',
             ].join('\n'),
           );
       };
-      material.customProgramCacheKey = () => 'boy-gait-v3';
+      material.customProgramCacheKey = () => 'boy-gait-v4';
       material.needsUpdate = true;
     }
   }
@@ -1230,14 +1314,23 @@ export function createCharacterNavigation({
     const groundBob =
       (0.002 + 0.004 * cosPhase * cosPhase) * state.walkBlend * bob * (1 - jumpAir);
     const hop = state.arrival ? Math.sin(arrivalProgress * Math.PI) : 0;
+    const jumpU = activeJump ? activeJump.u : 0;
+    const takeoffCrouch = activeJump ? 1 - smoothstep(0, 0.13, jumpU) : 0;
+    const landingCrouch = activeJump ? smoothstep(0.85, 1, jumpU) : 0;
     characterAnim.position.y = groundBob - jumpCrouch * 0.03 + hop * 0.045;
     characterAnim.rotation.z =
-      sinPhase * 0.04 * state.walkBlend * bob * (1 - jumpAir);
+      sinPhase * 0.032 * state.walkBlend * bob * (1 - jumpAir);
     characterAnim.rotation.x =
-      Math.sin(state.walkPhase * 2) * 0.012 * state.walkBlend * bob * (1 - jumpAir) +
-      jumpAir * 0.14 +
-      jumpCrouch * 0.045 -
-      hop * 0.035;
+      Math.sin(state.walkPhase * 2) * 0.010 * state.walkBlend * bob * (1 - jumpAir) +
+      jumpAir * 0.11 +
+      jumpCrouch * 0.035 -
+      hop * 0.03;
+    // 整体轻微挤压 / 回弹（仅整体比例变化，不是顶点拉伸）：蓄力压扁、腾空轻拉、落地回弹。
+    const crouchSquash = jumpCrouch * (reduced ? 0.6 : 1);
+    const airStretch = jumpAir * (reduced ? 0.6 : 1);
+    const scaleY = 1 - 0.045 * crouchSquash + 0.022 * airStretch + 0.02 * hop;
+    const scaleXZ = 1 + 0.028 * crouchSquash - 0.012 * airStretch - 0.015 * hop;
+    characterAnim.scale.set(scaleXZ, scaleY, scaleXZ);
 
     // 脚下软阴影留在真实地面上：角色腾空时阴影下移并缩小、变淡。
     characterShadow.position.y = 0.003 - jumpLift;
@@ -1248,13 +1341,14 @@ export function createCharacterNavigation({
     const gaitBlend = state.walkBlend * bob;
     const jumpPose = jumpAir * (reduced ? 0.75 : 1);
     const crouchPose = jumpCrouch * (reduced ? 0.65 : 1);
-    const armJump = (-0.78 * jumpAir + 0.36 * jumpCrouch * (1 - jumpAir)) * bob;
+    // 起跳前手臂后摆蓄力（负值），落地时手臂前摆找平衡（正值）。
+    const armCrouch = (0.15 * landingCrouch - 0.17 * takeoffCrouch) * bob;
     for (const uniforms of boyArmUniforms) {
       uniforms.uGaitPhase.value = state.walkPhase;
       uniforms.uGaitBlend.value = gaitBlend;
       uniforms.uJumpPose.value = jumpPose;
       uniforms.uCrouch.value = crouchPose;
-      uniforms.uArmJump.value = armJump;
+      uniforms.uArmCrouch.value = armCrouch;
     }
     updateFootprints(dt);
 
