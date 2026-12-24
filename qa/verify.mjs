@@ -385,19 +385,6 @@ results.restDrift = {
   await sleep(140);
   await cdp.screenshot('qa/final-character-walk.png');
 
-  const beforeReplan = await cdp.evaluate('window.__planetDebug.getCharacterState()');
-  await clickAt(680, 470);
-  await sleep(180);
-  results.characterReplan = await cdp.evaluate('window.__planetDebug.getCharacterState()');
-  results.characterReplanDelta = {
-    startShift: directionAngle(beforeReplan.dir, results.characterReplan.routeStartDir),
-    oldStartShift: directionAngle(beforeReplan.routeStartDir, results.characterReplan.routeStartDir),
-    oldTargetShift: directionAngle(beforeReplan.targetDir, results.characterReplan.targetDir),
-  };
-  results.characterArrived = await cdp.evaluate('window.__planetDebug.advanceCharacter(8)');
-  await sleep(160);
-  await cdp.screenshot('qa/final-character-arrived.png');
-
   const ringSamples = [];
   for (const offset of [0, 0.35, 0.7, 1.05]) {
     const s = await cdp.evaluate(`window.__planetDebug.advanceCharacter(0.004, ${offset})`);
@@ -407,6 +394,58 @@ results.restDrift = {
     samples: ringSamples.map(v => +v.toFixed(3)),
     range: +(Math.max(...ringSamples) - Math.min(...ringSamples)).toFixed(3),
   };
+  const trailLater = await cdp.evaluate('window.__planetDebug.advanceCharacter(0.15)');
+  results.characterTrailFade = {
+    before: results.characterMidWalk.footprintMinFade,
+    after: trailLater.footprintMinFade,
+    activeBefore: results.characterMidWalk.footprintsActive,
+    activeAfter: trailLater.footprintsActive,
+  };
+
+  const beforeReplan = await cdp.evaluate('window.__planetDebug.getCharacterState()');
+  await clickAt(680, 470);
+  results.characterReplanImmediate = await cdp.evaluate('window.__planetDebug.getCharacterState()');
+  await sleep(180);
+  results.characterReplan = await cdp.evaluate('window.__planetDebug.getCharacterState()');
+  results.characterReplanDelta = {
+    startShift: directionAngle(beforeReplan.dir, results.characterReplan.routeStartDir),
+    oldStartShift: directionAngle(beforeReplan.routeStartDir, results.characterReplan.routeStartDir),
+    oldTargetShift: directionAngle(beforeReplan.targetDir, results.characterReplan.targetDir),
+  };
+
+  results.characterArrivalFeedback = await cdp.evaluate(`(()=>{
+    const pick = (s) => ({
+      mode: s.mode, arrived: s.arrived, hasTarget: s.targetDir !== null,
+      arrivalActive: s.arrivalActive, arrivalProgress: s.arrivalProgress,
+      arrivalDuration: s.arrivalDuration, angleToTarget: s.angleToTarget,
+      stopAngle: s.stopAngle, dashCount: s.dashCount,
+      dashVisibleCount: s.dashVisibleCount, footprintsActive: s.footprintsActive,
+      hasRing: s.hasRing, flagVisible: s.flagVisible, ringScale: s.ringScale,
+      ringOpacity: s.ringOpacity, flagScale: s.flagScale,
+      routeVersion: s.routeVersion, targetDir: s.targetDir,
+    });
+    let s; let steps = 0;
+    for (; steps < 1000; steps++) {
+      s = window.__planetDebug.advanceCharacter(0.05);
+      if (s.arrived) break;
+    }
+    const start = pick(s);
+    const routeBefore = s.routeVersion;
+    const accepted = window.__planetDebug.setCharacterDestination([-0.9, -0.06, 0.431]);
+    const afterRejected = window.__planetDebug.getCharacterState();
+    const mid = pick(window.__planetDebug.advanceCharacter(0.25));
+    const end = pick(window.__planetDebug.advanceCharacter(0.4));
+    return {
+      steps, start, mid, end, accepted, routeBefore,
+      routeAfterRejected: afterRejected.routeVersion,
+      blockedStillArriving: afterRejected.arrivalActive,
+    };
+  })()`);
+  await sleep(100);
+
+  await clickAt(720, 450);
+  await sleep(120);
+  results.characterReenabled = await cdp.evaluate('window.__planetDebug.getCharacterState()');
   results.characterCleared = await cdp.evaluate(`(()=>{
     window.__planetDebug.clearCharacterDestination();
     return window.__planetDebug.getCharacterState();
@@ -603,6 +642,10 @@ const checks = {
     results.characterInitial.characterTrianglesAfter <= 60000 &&
     results.characterInitial.characterTrianglesAfter <
       results.characterInitial.characterTrianglesBefore * 0.25,
+  characterLegAndArmGaitWeights:
+    results.characterInitial.gaitShaderActive === true &&
+    results.characterInitial.armWeightedVertices > 500 &&
+    results.characterInitial.legWeightedVertices > 500,
   surfaceClickStartsNavigation:
     results.characterClick.walking === true &&
     results.characterClick.routeVersion === 1 &&
@@ -614,34 +657,74 @@ const checks = {
     results.characterMidWalk.mode === 'walking' &&
     results.characterMidWalk.walkedAngle > 0.02 &&
     results.characterMidWalk.angleToTarget > 0.2 &&
+    results.characterMidWalk.dashVisibleCount < results.characterMidWalk.dashCount &&
+    results.characterMidWalk.dashVisibleCount >= 2 &&
+    results.characterMidWalk.footprintsActive > 0 &&
     Math.abs(
       results.characterMidWalk.totalAngle -
         directionAngle(results.characterMidWalk.routeStartDir, results.characterMidWalk.targetDir),
     ) < 1e-4 &&
-    results.characterMidWalk.uprightDot > 0.99,
+    results.characterMidWalk.uprightDot > 0.99 &&
+    results.characterMidWalk.modelForwardDot > 0.99,
+  characterFootprintsFade:
+    results.characterTrailFade.activeBefore > 0 &&
+    results.characterTrailFade.activeAfter > 0 &&
+    results.characterTrailFade.after < results.characterTrailFade.before,
   surfaceClickReplansFromCurrentPoint:
     results.characterReplan.walking === true &&
     results.characterReplan.routeVersion === 2 &&
     results.characterReplan.dashCount >= 3 &&
     results.characterReplan.dashMeshCount === 1 &&
     results.characterReplan.flagChildCount === 1 &&
+    results.characterReplanImmediate.footprintsActive === 0 &&
     results.characterReplanDelta.startShift < 0.08 &&
     results.characterReplanDelta.oldStartShift > 0.03 &&
     results.characterReplanDelta.oldTargetShift > 0.001,
-  characterStopsAtFlag:
-    results.characterArrived.mode === 'idle' &&
-    results.characterArrived.arrived === true &&
-    Math.abs(results.characterArrived.angleToTarget - results.characterArrived.stopAngle) < 0.002 &&
-    results.characterArrived.uprightDot > 0.999 &&
-    results.characterArrived.facingDot > 0.999 &&
-    results.characterArrived.hasRing === true &&
-    results.characterArrived.flagVisible === true &&
-    results.characterArrived.walkBlend < 0.05,
+  characterArrivalFeedback:
+    Math.abs(results.characterArrivalFeedback.start.arrivalDuration - 0.5) < 1e-6 &&
+    results.characterArrivalFeedback.start.mode === 'idle' &&
+    results.characterArrivalFeedback.start.arrived === true &&
+    results.characterArrivalFeedback.start.arrivalActive === true &&
+    results.characterArrivalFeedback.start.arrivalProgress < 0.5 &&
+    Math.abs(
+      results.characterArrivalFeedback.start.angleToTarget -
+        results.characterArrivalFeedback.start.stopAngle,
+    ) < 0.002 &&
+    results.characterArrivalFeedback.start.dashCount === 0 &&
+    results.characterArrivalFeedback.start.footprintsActive === 0 &&
+    results.characterArrivalFeedback.start.hasRing === true &&
+    results.characterArrivalFeedback.start.flagVisible === true &&
+    results.characterArrivalFeedback.mid.arrivalActive === true &&
+    results.characterArrivalFeedback.mid.arrivalProgress >
+      results.characterArrivalFeedback.start.arrivalProgress &&
+    results.characterArrivalFeedback.mid.ringScale >
+      results.characterArrivalFeedback.start.ringScale &&
+    results.characterArrivalFeedback.mid.flagScale >
+      results.characterArrivalFeedback.start.flagScale &&
+    results.characterArrivalFeedback.mid.ringOpacity <
+      results.characterArrivalFeedback.start.ringOpacity &&
+    results.characterArrivalFeedback.accepted === false &&
+    results.characterArrivalFeedback.routeAfterRejected ===
+      results.characterArrivalFeedback.routeBefore &&
+    results.characterArrivalFeedback.blockedStillArriving === true &&
+    results.characterArrivalFeedback.end.arrivalActive === false &&
+    results.characterArrivalFeedback.end.hasTarget === false &&
+    results.characterArrivalFeedback.end.arrived === true &&
+    results.characterArrivalFeedback.end.dashCount === 0 &&
+    results.characterArrivalFeedback.end.footprintsActive === 0 &&
+    results.characterArrivalFeedback.end.hasRing === false &&
+    results.characterArrivalFeedback.end.flagVisible === false,
+  characterReenabledAfterFeedback:
+    results.characterReenabled.walking === true &&
+    results.characterReenabled.routeVersion >
+      results.characterArrivalFeedback.end.routeVersion,
   targetRingPulses: results.characterRingPulse.range > 0.1,
   characterRouteClearsCleanly:
     results.characterCleared.targetDir === null &&
     results.characterCleared.dashCount === 0 &&
     results.characterCleared.dashMeshCount === 0 &&
+    results.characterCleared.footprintsActive === 0 &&
+    results.characterCleared.routeStartDir === null &&
     results.characterCleared.hasRing === false &&
     results.characterCleared.flagVisible === false,
   followsOrdered: ['sky','far','mid','near'].every((k,i,arr) => i===0 || results.drag.layerRatios[k].yaw > results.drag.layerRatios[arr[i-1]].yaw),

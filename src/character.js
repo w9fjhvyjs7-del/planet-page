@@ -34,6 +34,10 @@ export function createCharacterNavigation({
   const DASH_WIDTH = 0.026;
   const DASH_LIFT = 0.012;
   const RING_DIAMETER = 0.46;
+  const ARRIVAL_FEEDBACK_TIME = 0.5;
+  const DASH_BEHIND_GAP = 0.035;
+  const FOOTPRINT_LIFE = 1.1;
+  const FOOTPRINT_CAPACITY = compact ? 14 : 24;
 
   const clamp = (value, min, max) => Math.max(min, Math.min(max, value));
   const smoothstep = (edge0, edge1, value) => {
@@ -52,12 +56,12 @@ export function createCharacterNavigation({
   }
 
   /**
-   * 人物模型原始朝向为本地 -Z。把本地 +Y 对齐球面法线，本地 -Z 对齐行走方向。
+   * 人物模型正面为本地 +Z。把本地 +Y 对齐球面法线，本地 +Z 对齐行走方向。
    */
   function characterQuaternion(up, face, out) {
     const z = _qZ.copy(face).addScaledVector(up, -face.dot(up));
     if (z.lengthSq() < 1e-8) return null;
-    z.normalize().negate();
+    z.normalize();
     _qX.crossVectors(up, z).normalize();
     _qMatrix.makeBasis(_qX, up, z);
     return out.setFromRotationMatrix(_qMatrix);
@@ -136,6 +140,16 @@ export function createCharacterNavigation({
     routeStartDir: null,
     lastHeight: 0,
     arrived: false,
+    arrival: null,
+    arrivalCount: 0,
+    dashAngles: null,
+    dashHidden: null,
+    dashVisibleCount: 0,
+    footprints: new Array(FOOTPRINT_CAPACITY).fill(null),
+    footprintCursor: 0,
+    footprintLastStep: -1,
+    footprintsActive: 0,
+    footprintMinFade: 0,
   };
   tangentFrom(state.dir, initialFaceHint, state.face);
   characterQuaternion(state.dir, state.face, characterPivot.quaternion);
@@ -157,6 +171,8 @@ export function createCharacterNavigation({
     flagSource: null,
     flagHeight: 0,
     flagRawHeight: 0,
+    armWeightedVertices: 0,
+    legWeightedVertices: 0,
     treeReference: referenceTreeSize,
   };
   const boyArmUniforms = [];
@@ -244,6 +260,80 @@ export function createCharacterNavigation({
   ringMesh.renderOrder = 3;
   planetRoot.add(ringMesh);
 
+  function makeFootprintTexture() {
+    const c = document.createElement('canvas');
+    c.width = c.height = 128;
+    const ctx = c.getContext('2d');
+    ctx.clearRect(0, 0, 128, 128);
+    ctx.shadowColor = 'rgba(255, 246, 198, 0.95)';
+    ctx.shadowBlur = 8;
+    ctx.fillStyle = 'rgba(255, 248, 212, 0.96)';
+    // 朝 +X（行进方向）的简化脚印：前掌大椭圆 + 后跟小椭圆。
+    ctx.beginPath();
+    ctx.ellipse(78, 64, 24, 19, 0, 0, TAU);
+    ctx.fill();
+    ctx.beginPath();
+    ctx.ellipse(35, 64, 16, 13, 0, 0, TAU);
+    ctx.fill();
+    const tex = new THREE.CanvasTexture(c);
+    tex.colorSpace = THREE.SRGBColorSpace;
+    tex.needsUpdate = true;
+    return tex;
+  }
+
+  // 脚印拖尾：实例化平面 + 每实例 instanceFade 属性，随时间渐隐。
+  const footprintGeometry = new THREE.PlaneGeometry(1, 1);
+  const footprintFadeArray = new Float32Array(FOOTPRINT_CAPACITY);
+  const footprintFadeAttribute = new THREE.InstancedBufferAttribute(footprintFadeArray, 1);
+  footprintGeometry.setAttribute('instanceFade', footprintFadeAttribute);
+  const footprintMaterial = new THREE.ShaderMaterial({
+    transparent: true,
+    depthWrite: false,
+    side: THREE.DoubleSide,
+    uniforms: {
+      uMap: { value: makeFootprintTexture() },
+      uColor: { value: new THREE.Color('#fff1be') },
+    },
+    vertexShader: [
+      'attribute float instanceFade;',
+      'varying float vFade;',
+      'varying vec2 vUv;',
+      'void main() {',
+      '  vUv = uv;',
+      '  vFade = instanceFade;',
+      '  vec4 mvPosition = modelViewMatrix * instanceMatrix * vec4(position, 1.0);',
+      '  gl_Position = projectionMatrix * mvPosition;',
+      '}',
+    ].join('\n'),
+    fragmentShader: [
+      'uniform sampler2D uMap;',
+      'uniform vec3 uColor;',
+      'varying float vFade;',
+      'varying vec2 vUv;',
+      'void main() {',
+      '  float alpha = texture2D(uMap, vUv).a * vFade * 0.94;',
+      '  if (alpha < 0.01) discard;',
+      '  gl_FragColor = vec4(uColor, alpha);',
+      '  #include <colorspace_fragment>',
+      '}',
+    ].join('\n'),
+  });
+  const footprintMesh = new THREE.InstancedMesh(
+    footprintGeometry,
+    footprintMaterial,
+    FOOTPRINT_CAPACITY,
+  );
+  footprintMesh.name = 'navigation-footprints';
+  footprintMesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+  footprintMesh.frustumCulled = false;
+  footprintMesh.renderOrder = 2;
+  const footprintZero = new THREE.Matrix4().makeScale(0, 0, 0);
+  for (let i = 0; i < FOOTPRINT_CAPACITY; i++) {
+    footprintMesh.setMatrixAt(i, footprintZero);
+  }
+  footprintMesh.instanceMatrix.needsUpdate = true;
+  planetRoot.add(footprintMesh);
+
   /* ---------------------------------------------------------------- */
   /* 地形贴合并对齐                                                   */
   /* ---------------------------------------------------------------- */
@@ -267,6 +357,80 @@ export function createCharacterNavigation({
       .normalize();
   }
 
+  function clearFootprints() {
+    state.footprints.fill(null);
+    state.footprintCursor = 0;
+    state.footprintLastStep = -1;
+    state.footprintsActive = 0;
+    state.footprintMinFade = 0;
+    footprintFadeArray.fill(0);
+    footprintFadeAttribute.needsUpdate = true;
+    for (let i = 0; i < FOOTPRINT_CAPACITY; i++) {
+      footprintMesh.setMatrixAt(i, footprintZero);
+    }
+    footprintMesh.instanceMatrix.needsUpdate = true;
+  }
+
+  /** 在行走方向的后脚位置放下一枚朝向路线切线的脚印。 */
+  function spawnFootprint(sideSign) {
+    if (!state.walk) return;
+    const normal = surfaceNormalAt(state.dir);
+    const rawForward = new THREE.Vector3().crossVectors(state.walk.axis, state.dir);
+    const forward = rawForward.addScaledVector(normal, -rawForward.dot(normal)).normalize();
+    const side = new THREE.Vector3().crossVectors(normal, forward).normalize();
+    const footDir = state.dir
+      .clone()
+      .addScaledVector(side, sideSign * 0.012)
+      .normalize();
+    const footNormal = surfaceNormalAt(footDir);
+    const footForward = forward
+      .clone()
+      .addScaledVector(footNormal, -forward.dot(footNormal))
+      .normalize();
+    const footSide = new THREE.Vector3().crossVectors(footNormal, footForward).normalize();
+    const position = footDir
+      .clone()
+      .multiplyScalar(planetRadius + terrainHeightAt(footDir) + 0.006);
+    const quat = new THREE.Quaternion().setFromRotationMatrix(
+      new THREE.Matrix4().makeBasis(footForward, footSide, footNormal),
+    );
+    const gaitScale = 0.86 + 0.14 * Math.abs(Math.sin(state.walkPhase));
+    const matrix = new THREE.Matrix4().compose(
+      position,
+      quat,
+      new THREE.Vector3(0.058 * gaitScale, 0.034 * gaitScale, 1),
+    );
+    const index = state.footprintCursor;
+    state.footprintCursor = (index + 1) % FOOTPRINT_CAPACITY;
+    state.footprints[index] = { age: 0 };
+    footprintFadeArray[index] = 1;
+    footprintFadeAttribute.needsUpdate = true;
+    footprintMesh.setMatrixAt(index, matrix);
+    footprintMesh.instanceMatrix.needsUpdate = true;
+  }
+
+  function updateFootprints(dt) {
+    let active = 0;
+    let minFade = 1;
+    for (let i = 0; i < FOOTPRINT_CAPACITY; i++) {
+      const footprint = state.footprints[i];
+      if (!footprint) continue;
+      footprint.age += dt;
+      const fade = 1 - footprint.age / FOOTPRINT_LIFE;
+      if (fade <= 0) {
+        state.footprints[i] = null;
+        footprintFadeArray[i] = 0;
+      } else {
+        footprintFadeArray[i] = fade;
+        active += 1;
+        minFade = Math.min(minFade, fade);
+      }
+    }
+    state.footprintsActive = active;
+    state.footprintMinFade = active ? minFade : 0;
+    footprintFadeAttribute.needsUpdate = true;
+  }
+
   /* ---------------------------------------------------------------- */
   /* 导航虚线 / 目标光圈                                              */
   /* ---------------------------------------------------------------- */
@@ -280,6 +444,9 @@ export function createCharacterNavigation({
       dashMesh = null;
     }
     state.dashCount = 0;
+    state.dashAngles = null;
+    state.dashHidden = null;
+    state.dashVisibleCount = 0;
   }
 
   function buildDashes(start, target, axis, totalAngle) {
@@ -301,6 +468,7 @@ export function createCharacterNavigation({
     const quat = new THREE.Quaternion();
     const scale = new THREE.Vector3(DASH_LENGTH, DASH_WIDTH, 1);
     let used = 0;
+    const angles = [];
     for (let i = 0; i < count; i++) {
       const a = first + i * DASH_STEP;
       dir.copy(start).applyAxisAngle(axis, a).normalize();
@@ -315,12 +483,34 @@ export function createCharacterNavigation({
       pos.copy(dir).multiplyScalar(planetRadius + terrainHeightAt(dir) + DASH_LIFT);
       matrix.compose(pos, quat, scale);
       dashMesh.setMatrixAt(used, matrix);
+      angles.push(a);
       used += 1;
     }
     dashMesh.count = used;
     dashMesh.instanceMatrix.needsUpdate = true;
     planetRoot.add(dashMesh);
     state.dashCount = used;
+    state.dashAngles = angles;
+    state.dashHidden = new Uint8Array(used);
+    state.dashVisibleCount = used;
+  }
+
+  const _dashHiddenMatrix = new THREE.Matrix4().makeScale(0, 0, 0);
+  function updateDashVisibility() {
+    if (!dashMesh || !state.walk || !state.dashAngles) return;
+    const cutoff = state.walk.angle + DASH_BEHIND_GAP;
+    let visible = 0;
+    let changed = false;
+    for (let i = 0; i < state.dashAngles.length; i++) {
+      if (!state.dashHidden[i] && state.dashAngles[i] < cutoff) {
+        state.dashHidden[i] = 1;
+        dashMesh.setMatrixAt(i, _dashHiddenMatrix);
+        changed = true;
+      }
+      if (!state.dashHidden[i]) visible += 1;
+    }
+    state.dashVisibleCount = visible;
+    if (changed) dashMesh.instanceMatrix.needsUpdate = true;
   }
 
   function positionRing() {
@@ -340,14 +530,45 @@ export function createCharacterNavigation({
 
   function clearDestination() {
     clearDashes();
+    clearFootprints();
+    state.arrival = null;
     state.mode = 'idle';
     state.targetDir = null;
     state.walk = null;
     state.routeStartDir = null;
     state.arrived = false;
+    state.dashVisibleCount = 0;
     ringMesh.visible = false;
     flagPivot.visible = false;
+    flagPivot.scale.setScalar(1);
+    for (const material of flagMaterials) material.opacity = 1;
     state.routeVersion += 1;
+  }
+
+  function beginArrival() {
+    clearDashes();
+    clearFootprints();
+    state.mode = 'idle';
+    state.arrived = true;
+    state.arrival = { elapsed: 0, duration: ARRIVAL_FEEDBACK_TIME };
+    state.arrivalCount += 1;
+    state.dashVisibleCount = 0;
+  }
+
+  function finishArrival() {
+    clearDashes();
+    clearFootprints();
+    state.targetDir = null;
+    state.walk = null;
+    state.routeStartDir = null;
+    state.arrival = null;
+    state.mode = 'idle';
+    state.arrived = true;
+    state.dashVisibleCount = 0;
+    ringMesh.visible = false;
+    flagPivot.visible = false;
+    flagPivot.scale.setScalar(1);
+    for (const material of flagMaterials) material.opacity = 1;
   }
 
   /* ---------------------------------------------------------------- */
@@ -359,6 +580,7 @@ export function createCharacterNavigation({
   flagPivot.visible = false;
   planetRoot.add(flagPivot);
   let flagModel = null;
+  const flagMaterials = new Set();
   const flagLoader = new GLTFLoader();
 
   function buildFallbackFlag() {
@@ -462,6 +684,9 @@ export function createCharacterNavigation({
     const positions = geometry?.attributes?.position;
     if (!positions || geometry.attributes.armSide) return;
     const side = new Float32Array(positions.count);
+    const legSide = new Float32Array(positions.count);
+    let armCount = 0;
+    let legCount = 0;
     for (let i = 0; i < positions.count; i++) {
       const x = positions.getX(i);
       const height = -positions.getZ(i);
@@ -470,8 +695,24 @@ export function createCharacterNavigation({
         smoothstep(0.2, 0.32, height) *
         (1 - smoothstep(0.77, 0.885, height));
       side[i] = Math.sign(x) * weight;
+      const nx = Math.abs(x) * 0.175315533;
+      const nh = height * 0.175315533;
+      // 腿在腰部以下，脚掌处允许更宽；中央裤裆区域平滑收权，避免左右腿互相撕扯。
+      const wideAllow = 1 - smoothstep(0.015, 0.035, nh);
+      const xCap = 1 - smoothstep(0.024, 0.036, nx);
+      const legWeight =
+        (1 - smoothstep(0.095, 0.12, nh)) *
+        (wideAllow + (1 - wideAllow) * xCap) *
+        smoothstep(0.004, 0.018, nx) *
+        (1 - Math.abs(side[i]));
+      legSide[i] = Math.sign(x) * legWeight;
+      if (weight > 0.01) armCount += 1;
+      if (legWeight > 0.01) legCount += 1;
     }
+    metrics.armWeightedVertices += armCount;
+    metrics.legWeightedVertices += legCount;
     geometry.setAttribute('armSide', new THREE.BufferAttribute(side, 1));
+    geometry.setAttribute('legSide', new THREE.BufferAttribute(legSide, 1));
     const uniform = { value: 0 };
     boyArmUniforms.push(uniform);
     const materials = Array.isArray(object.material) ? object.material : [object.material];
@@ -484,7 +725,7 @@ export function createCharacterNavigation({
         shader.vertexShader = shader.vertexShader
           .replace(
             '#include <common>',
-            '#include <common>\nattribute float armSide;\nuniform float uWalkArm;',
+            '#include <common>\nattribute float armSide;\nattribute float legSide;\nuniform float uWalkArm;',
           )
           .replace(
             '#include <begin_vertex>',
@@ -497,10 +738,28 @@ export function createCharacterNavigation({
               'float armHeight = position.z + 0.78;',
               'transformed.y = armDepth * swingC - armHeight * swingS;',
               'transformed.z = -0.78 + armDepth * swingS + armHeight * swingC;',
+              'if (abs(legSide) > 0.0001) {',
+              '  float hipAngle = -uWalkArm * legSide;',
+              '  float kneeWeight = 1.0 - smoothstep(0.24, 0.36, -position.z);',
+              '  float kneeAngle = kneeWeight * max(uWalkArm * sign(legSide), 0.0) * 1.15;',
+              '  float kneeC = cos(kneeAngle);',
+              '  float kneeS = sin(kneeAngle);',
+              '  float kneeZ = 0.32;',
+              '  vec3 p = position;',
+              '  p.y = position.y * kneeC - (position.z + kneeZ) * kneeS;',
+              '  p.z = -kneeZ + position.y * kneeS + (position.z + kneeZ) * kneeC;',
+              '  float hipZ = 0.6;',
+              '  float hipC = cos(hipAngle);',
+              '  float hipS = sin(hipAngle);',
+              '  vec3 leg = p;',
+              '  leg.y = p.y * hipC - (p.z + hipZ) * hipS;',
+              '  leg.z = -hipZ + p.y * hipS + (p.z + hipZ) * hipC;',
+              '  transformed = mix(transformed, leg, clamp(abs(legSide), 0.0, 1.0));',
+              '}',
             ].join('\n'),
           );
       };
-      material.customProgramCacheKey = () => 'boy-arm-swing-v1';
+      material.customProgramCacheKey = () => 'boy-gait-v2';
       material.needsUpdate = true;
     }
   }
@@ -530,6 +789,13 @@ export function createCharacterNavigation({
         object.castShadow = false;
         object.receiveShadow = false;
         object.frustumCulled = false;
+        const materials = Array.isArray(object.material) ? object.material : [object.material];
+        for (const material of materials) {
+          if (!material) continue;
+          material.transparent = true;
+          material.opacity = 1;
+          flagMaterials.add(material);
+        }
       }
     });
     flagModel = root;
@@ -553,6 +819,16 @@ export function createCharacterNavigation({
     const info = normalizeLoadedModel(root, FLAG_HEIGHT);
     flagPivot.add(root);
     flagModel = root;
+    root.traverse((object) => {
+      if (!object.isMesh) return;
+      const materials = Array.isArray(object.material) ? object.material : [object.material];
+      for (const material of materials) {
+        if (!material) continue;
+        material.transparent = true;
+        material.opacity = 1;
+        flagMaterials.add(material);
+      }
+    });
     metrics.flagLoaded = true;
     metrics.flagSource = 'fallback';
     metrics.flagHeight = info.height;
@@ -616,14 +892,15 @@ export function createCharacterNavigation({
     if (hits.length === 0) return false;
     _invRoot.copy(planetRoot.matrixWorld).invert();
     _localPoint.copy(hits[0].point).applyMatrix4(_invRoot);
-    setDestination(_localPoint.normalize());
-    return true;
+    return setDestination(_localPoint.normalize());
   }
 
-  function setDestination(direction, { keepFacingOnArrival = false } = {}) {
+  function setDestination(direction) {
+    if (state.arrival) return false;
     const target = direction.clone().normalize();
     const total = angleBetween(state.dir, target);
     clearDashes();
+    clearFootprints();
     state.targetDir = target;
     state.routeStartDir = state.dir.clone();
     state.routeVersion += 1;
@@ -635,10 +912,10 @@ export function createCharacterNavigation({
       if (axis.lengthSq() < 1e-10) axis = null;
       else axis.normalize();
     }
-    if (total <= STOP_ANGLE || !axis) {
+    const immediate = total <= STOP_ANGLE || !axis;
+    if (immediate) {
       state.walk = null;
       state.mode = 'idle';
-      state.arrived = true;
     } else {
       state.walk = {
         startDir: state.dir.clone(),
@@ -647,11 +924,18 @@ export function createCharacterNavigation({
         angle: 0,
       };
       state.mode = 'walking';
+      state.footprintLastStep = Math.floor(state.walkPhase / Math.PI);
     }
     positionRing();
-    if (state.walk) buildDashes(state.dir, target, axis, total);
+    if (state.walk) {
+      buildDashes(state.dir, target, axis, total);
+      state.footprintLastStep = Math.floor(state.walkPhase / Math.PI);
+    }
     flagPivot.visible = true;
+    flagPivot.scale.setScalar(1);
+    for (const material of flagMaterials) material.opacity = 1;
     if (state.targetDir) tangentFrom(state.dir, target, state.face);
+    if (immediate) beginArrival();
     return true;
   }
 
@@ -681,8 +965,17 @@ export function createCharacterNavigation({
       walk.angle = Math.min(walk.angle + step, walk.total - STOP_ANGLE);
       state.dir.copy(walk.startDir).applyAxisAngle(walk.axis, walk.angle).normalize();
       if (walk.total - walk.angle <= STOP_ANGLE + 1e-6) {
-        state.mode = 'idle';
-        state.arrived = true;
+        beginArrival();
+      }
+    }
+
+    let arrivalProgress = 0;
+    if (state.arrival) {
+      state.arrival.elapsed += dt;
+      arrivalProgress = clamp(state.arrival.elapsed / state.arrival.duration, 0, 1);
+      if (state.arrival.elapsed >= state.arrival.duration) {
+        finishArrival();
+        arrivalProgress = 0;
       }
     }
     updateFacing();
@@ -698,23 +991,44 @@ export function createCharacterNavigation({
 
     const moving = state.mode === 'walking';
     state.walkBlend += ((moving ? 1 : 0) - state.walkBlend) * (1 - Math.exp(-dt * 10));
-    if (moving) state.walkPhase += dt * (reduced ? 6.3 : 10.5);
+    if (moving) {
+      state.walkPhase += dt * (reduced ? 6.3 : 10.5);
+      const stepIndex = Math.floor(state.walkPhase / Math.PI);
+      if (stepIndex !== state.footprintLastStep) {
+        state.footprintLastStep = stepIndex;
+        spawnFootprint(stepIndex % 2 === 0 ? 1 : -1);
+      }
+      updateDashVisibility();
+    }
     const bob = reduced ? 0.25 : 1;
+    const hop = state.arrival ? Math.sin(arrivalProgress * Math.PI) : 0;
     characterAnim.position.y =
-      Math.abs(Math.sin(state.walkPhase)) * 0.008 * state.walkBlend * bob;
+      Math.abs(Math.sin(state.walkPhase)) * 0.008 * state.walkBlend * bob + hop * 0.045;
     characterAnim.rotation.z =
       Math.sin(state.walkPhase) * 0.045 * state.walkBlend * bob;
     characterAnim.rotation.x =
-      Math.sin(state.walkPhase * 2) * 0.012 * state.walkBlend * bob;
+      Math.sin(state.walkPhase * 2) * 0.012 * state.walkBlend * bob - hop * 0.035;
     characterShadow.material.opacity = 0.92 - Math.sin(state.walkPhase) ** 2 * 0.08;
     const armSwing = Math.sin(state.walkPhase) * 0.25 * state.walkBlend * bob;
     for (const uniform of boyArmUniforms) uniform.value = armSwing;
+    updateFootprints(dt);
 
     if (state.targetDir) {
       const pulse = 0.5 + 0.5 * Math.sin(time * (reduced ? 1.1 : 2.4));
       const s = RING_DIAMETER * (0.95 + 0.1 * pulse);
       ringMesh.scale.set(s, s, 1);
       ringMaterial.opacity = 0.66 + 0.3 * pulse;
+      let flagScale = 1;
+      if (state.arrival) {
+        const ease = 1 - (1 - arrivalProgress) * (1 - arrivalProgress);
+        ringMesh.scale.multiplyScalar(1 + 0.35 * ease);
+        ringMaterial.opacity *= 1 - arrivalProgress;
+        flagScale = 1 + 0.28 * ease;
+        for (const material of flagMaterials) material.opacity = 1 - arrivalProgress;
+      } else {
+        for (const material of flagMaterials) material.opacity = 1;
+      }
+      flagPivot.scale.setScalar(flagScale);
       ringMesh.visible = true;
       flagPivot.visible = true;
 
@@ -742,12 +1056,18 @@ export function createCharacterNavigation({
 
   function getState() {
     const upWorld = new THREE.Vector3(0, 1, 0).applyQuaternion(characterPivot.quaternion);
+    const modelForward = new THREE.Vector3(0, 0, 1).applyQuaternion(characterPivot.quaternion);
     let facingDot = 1;
+    let modelForwardDot = 1;
     if (state.targetDir) {
       const toward = new THREE.Vector3()
         .copy(state.targetDir)
         .addScaledVector(state.dir, -state.dir.dot(state.targetDir));
-      if (toward.lengthSq() > 1e-8) facingDot = state.face.dot(toward.normalize());
+      if (toward.lengthSq() > 1e-8) {
+        toward.normalize();
+        facingDot = state.face.dot(toward);
+        modelForwardDot = modelForward.dot(toward);
+      }
     }
     return {
       ready: metrics.characterLoaded,
@@ -758,6 +1078,8 @@ export function createCharacterNavigation({
       characterRawHeight: metrics.characterRawHeight,
       characterTrianglesBefore: metrics.characterTrianglesBefore,
       characterTrianglesAfter: metrics.characterTrianglesAfter,
+      armWeightedVertices: metrics.armWeightedVertices,
+      legWeightedVertices: metrics.legWeightedVertices,
       treeReference: metrics.treeReference,
       flagReady: metrics.flagLoaded,
       flagSource: metrics.flagSource,
@@ -779,14 +1101,28 @@ export function createCharacterNavigation({
       stopAngle: STOP_ANGLE,
       hasRing: ringMesh.visible,
       ringOpacity: ringMesh.visible ? ringMaterial.opacity : 0,
+      ringScale: ringMesh.visible ? ringMesh.scale.x : 0,
       flagVisible: flagPivot.visible,
       flagChildCount: flagPivot.children.length,
+      flagScale: flagPivot.scale.x,
       uprightDot: upWorld.dot(state.dir),
       facingDot,
+      modelForwardDot,
       footGap: characterPivot.position.length() -
         (planetRadius + terrainHeightAt(state.dir)),
       walkBlend: state.walkBlend,
       walkPhase: state.walkPhase,
+      dashVisibleCount: state.dashVisibleCount,
+      footprintsActive: state.footprintsActive,
+      footprintMinFade: state.footprintMinFade,
+      footprintCapacity: FOOTPRINT_CAPACITY,
+      arrivalActive: Boolean(state.arrival),
+      arrivalProgress: state.arrival
+        ? clamp(state.arrival.elapsed / state.arrival.duration, 0, 1)
+        : 0,
+      arrivalDuration: ARRIVAL_FEEDBACK_TIME,
+      arrivalCount: state.arrivalCount,
+      gaitShaderActive: boyArmUniforms.length > 0,
     };
   }
 

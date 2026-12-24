@@ -69,8 +69,8 @@
   "renderInfo": {
     "baseDistance": 19.025953196104584,
     "render": {
-      "calls": 16,
-      "triangles": 352254,
+      "calls": 17,
+      "triangles": 352302,
       "pixelRatio": 1
     },
     "config": {
@@ -309,8 +309,8 @@
       }
     },
     "angularVelocityWhileHeld": {
-      "x": 0.17914694658522945,
-      "y": 0.06600045744390486
+      "x": 0.20312009320412697,
+      "y": 0.07456227599093718
     },
     "planetQuatDeltaFromRest": 0.640059236173343,
     "cloudLayers": {
@@ -350,39 +350,39 @@
     },
     {
       "waitMs": 900,
-      "yaw": -0.3096,
-      "pitch": 0.1106,
-      "targetYaw": -0.2791,
-      "targetPitch": 0.0997
+      "yaw": -0.2887,
+      "pitch": 0.1031,
+      "targetYaw": -0.2602,
+      "targetPitch": 0.0929
     },
     {
       "waitMs": 1200,
-      "yaw": -0.1769,
-      "pitch": 0.0632,
-      "targetYaw": -0.1594,
-      "targetPitch": 0.0569
+      "yaw": -0.1538,
+      "pitch": 0.0549,
+      "targetYaw": -0.1386,
+      "targetPitch": 0.0495
     },
     {
       "waitMs": 1600,
-      "yaw": -0.0879,
-      "pitch": 0.0314,
-      "targetYaw": -0.0792,
-      "targetPitch": 0.0283
+      "yaw": -0.0619,
+      "pitch": 0.0221,
+      "targetYaw": -0.0558,
+      "targetPitch": 0.0199
     },
     {
       "waitMs": 2200,
-      "yaw": -0.033,
-      "pitch": 0.0118,
-      "targetYaw": -0.0297,
-      "targetPitch": 0.0106
+      "yaw": -0.0188,
+      "pitch": 0.0067,
+      "targetYaw": -0.017,
+      "targetPitch": 0.0061
     }
   ],
   "returned": {
     "view": {
-      "yaw": -0.032972427619391356,
-      "pitch": 0.011775867006925482,
-      "targetYaw": -0.02971192858616753,
-      "targetPitch": 0.0106114030664884
+      "yaw": -0.018834149515286006,
+      "pitch": 0.006726481969744999,
+      "targetYaw": -0.0169717229128476,
+      "targetPitch": 0.006061329611731284
     },
     "angularVelocity": {
       "x": 0,
@@ -392,17 +392,17 @@
   "inertia": {
     "dragAngle": 0.640059236173343,
     "releaseVelocity": {
-      "x": 0.2950094145223247,
-      "y": 0.10860773945064528
+      "x": 0.8142400989998211,
+      "y": 0.2928184187103741
     },
     "extraAfter60ms": 0,
-    "extraAfter960ms": 0.06162714030306075,
-    "extraAfter4160ms": 0.06153837441826888,
+    "extraAfter960ms": 0.21204617653882935,
+    "extraAfter4160ms": 0.1346765771286686,
     "finalVelocity": {
-      "x": 0.013026780402457272,
-      "y": 0.004795810242604262
+      "x": 0.018769914293140684,
+      "y": 0.006750068719776857
     },
-    "finalViewYaw": -0.16600023079892967
+    "finalViewYaw": -0.1758121219526045
   },
   "clamp": {
     "targetYaw": -0.82,
@@ -426,14 +426,14 @@
     },
     "yawRight": {
       "far": 13,
-      "mid": 5,
+      "mid": 4,
       "near": 3,
-      "total": 21,
+      "total": 20,
       "insideTotal": 20,
-      "outsideTotal": 1,
+      "outsideTotal": 0,
       "outside": {
         "far": 0,
-        "mid": 1,
+        "mid": 0,
         "near": 0
       }
     },
@@ -517,10 +517,10 @@
     },
     "corner4": {
       "far": 15,
-      "mid": 4,
+      "mid": 5,
       "near": 2,
-      "total": 21,
-      "insideTotal": 17,
+      "total": 22,
+      "insideTotal": 18,
       "outsideTotal": 4,
       "outside": {
         "far": 2,
@@ -556,49 +556,49 @@
     }
   },
   "cloudClearance": {
-    "worstGap": 0.5398,
+    "worstGap": 0.5424,
     "intersections": 0,
     "cases": 36,
     "worstCase": {
       "zoom": 0.55,
       "view": "rest",
-      "minGap": 0.5398
+      "minGap": 0.5424
     }
   },
   "restDrift": {
     "world": [
-      0.008,
-      0.005,
-      0.001,
-      0.013
+      -0.002,
+      0.003,
+      -0.011,
+      0.015
     ],
-    "surface": 0.00508429916778754
+    "surface": 0.0059316823622057495
   },
   "cloudWander": {
     "far": {
       "clouds": 17,
-      "maxRangeX": 0.0654,
-      "maxRangeY": 0.0201,
-      "movedX": 15,
-      "movedY": 17,
-      "positive": 12,
-      "negative": 5
+      "maxRangeX": 0.0607,
+      "maxRangeY": 0.0276,
+      "movedX": 17,
+      "movedY": 16,
+      "positive": 10,
+      "negative": 7
     },
     "mid": {
       "clouds": 10,
-      "maxRangeX": 0.061,
-      "maxRangeY": 0.0329,
-      "movedX": 9,
+      "maxRangeX": 0.0637,
+      "maxRangeY": 0.0375,
+      "movedX": 8,
       "movedY": 10,
-      "positive": 5,
-      "negative": 4
+      "positive": 4,
+      "negative": 6
     },
     "near": {
       "clouds": 10,
-      "maxRangeX": 0.0255,
-      "maxRangeY": 0.0078,
-      "movedX": 8,
-      "movedY": 10,
+      "maxRangeX": 0.0237,
+      "maxRangeY": 0.009,
+      "movedX": 9,
+      "movedY": 9,
       "positive": 8,
       "negative": 2
     }
@@ -612,6 +612,8 @@
     "characterRawHeight": 0.19999999999999998,
     "characterTrianglesBefore": 299966,
     "characterTrianglesAfter": 50000,
+    "armWeightedVertices": 28934,
+    "legWeightedVertices": 88329,
     "treeReference": 0.46,
     "flagReady": true,
     "flagSource": "glb",
@@ -641,13 +643,25 @@
     "stopAngle": 0.075,
     "hasRing": false,
     "ringOpacity": 0,
+    "ringScale": 0,
     "flagVisible": false,
     "flagChildCount": 1,
-    "uprightDot": 1.0000000000000002,
+    "flagScale": 1,
+    "uprightDot": 1,
     "facingDot": 1,
+    "modelForwardDot": 1,
     "footGap": 0.008000000000000007,
     "walkBlend": 0,
-    "walkPhase": 0
+    "walkPhase": 0,
+    "dashVisibleCount": 0,
+    "footprintsActive": 0,
+    "footprintMinFade": 0,
+    "footprintCapacity": 24,
+    "arrivalActive": false,
+    "arrivalProgress": 0,
+    "arrivalDuration": 0.5,
+    "arrivalCount": 0,
+    "gaitShaderActive": true
   },
   "characterClick": {
     "ready": true,
@@ -658,6 +672,8 @@
     "characterRawHeight": 0.19999999999999998,
     "characterTrianglesBefore": 299966,
     "characterTrianglesAfter": 50000,
+    "armWeightedVertices": 28934,
+    "legWeightedVertices": 88329,
     "treeReference": 0.46,
     "flagReady": true,
     "flagSource": "glb",
@@ -694,14 +710,26 @@
     "dashMeshCount": 1,
     "stopAngle": 0.075,
     "hasRing": true,
-    "ringOpacity": 0.6618734882989238,
+    "ringOpacity": 0.949119956004354,
+    "ringScale": 0.48133172658733425,
     "flagVisible": true,
     "flagChildCount": 1,
-    "uprightDot": 0.9999835339736963,
+    "flagScale": 1,
+    "uprightDot": 0.9999835339736964,
     "facingDot": 1,
+    "modelForwardDot": 0.999983465921756,
     "footGap": 0.008000000000000007,
     "walkBlend": 0.3934693402873666,
-    "walkPhase": 0.525
+    "walkPhase": 0.525,
+    "dashVisibleCount": 13,
+    "footprintsActive": 0,
+    "footprintMinFade": 0,
+    "footprintCapacity": 24,
+    "arrivalActive": false,
+    "arrivalProgress": 0,
+    "arrivalDuration": 0.5,
+    "arrivalCount": 0,
+    "gaitShaderActive": true
   },
   "characterMidWalk": {
     "ready": true,
@@ -712,6 +740,8 @@
     "characterRawHeight": 0.19999999999999998,
     "characterTrianglesBefore": 299966,
     "characterTrianglesAfter": 50000,
+    "armWeightedVertices": 28934,
+    "legWeightedVertices": 88329,
     "treeReference": 0.46,
     "flagReady": true,
     "flagSource": "glb",
@@ -721,23 +751,23 @@
     "walking": true,
     "arrived": false,
     "dir": [
-      -0.6546530570616151,
-      0.5531246697621658,
-      0.5152499146825519
+      -0.6565217372050733,
+      0.5507742611062107,
+      0.5153900676964394
     ],
     "faceDir": [
-      -0.6226349614860188,
-      -0.7810755710550725,
-      0.047398913872533456
+      -0.6206642642862945,
+      -0.7827347323975219,
+      0.045849860812575506
     ],
     "targetDir": [
       -0.9004713671851159,
       -0.060025756825659235,
       0.43075309098980985
     ],
-    "angleToTarget": 0.6789379339807085,
+    "angleToTarget": 0.6759319339807076,
     "totalAngle": 0.7779379339807084,
-    "walkedAngle": 0.09899999999999987,
+    "walkedAngle": 0.10200600000000065,
     "routeVersion": 1,
     "routeStartDir": [
       -0.589907328965422,
@@ -748,14 +778,109 @@
     "dashMeshCount": 1,
     "stopAngle": 0.075,
     "hasRing": true,
-    "ringOpacity": 0.7776490161775674,
+    "ringOpacity": 0.9087648403765016,
+    "ringScale": 0.47514394219106365,
     "flagVisible": true,
     "flagChildCount": 1,
-    "uprightDot": 0.999829689379123,
-    "facingDot": 0.9999999999999997,
+    "flagScale": 1,
+    "uprightDot": 0.9998292791625483,
+    "facingDot": 0.9999999999999999,
+    "modelForwardDot": 0.999829279156361,
     "footGap": 0.008000000000000451,
-    "walkBlend": 0.995913228561536,
-    "walkPhase": 5.775
+    "walkBlend": 0.996541775597148,
+    "walkPhase": 5.950350000000046,
+    "dashVisibleCount": 11,
+    "footprintsActive": 1,
+    "footprintMinFade": 0.7509090909090911,
+    "footprintCapacity": 24,
+    "arrivalActive": false,
+    "arrivalProgress": 0,
+    "arrivalDuration": 0.5,
+    "arrivalCount": 0,
+    "gaitShaderActive": true
+  },
+  "characterRingPulse": {
+    "samples": [
+      0.917,
+      0.803,
+      0.694,
+      0.662
+    ],
+    "range": 0.255
+  },
+  "characterTrailFade": {
+    "before": 0.7509090909090911,
+    "after": 0.2212727272727285,
+    "activeBefore": 1,
+    "activeAfter": 3
+  },
+  "characterReplanImmediate": {
+    "ready": true,
+    "loading": false,
+    "characterSource": "glb",
+    "characterError": null,
+    "characterHeight": 0.31000000000000005,
+    "characterRawHeight": 0.19999999999999998,
+    "characterTrianglesBefore": 299966,
+    "characterTrianglesAfter": 50000,
+    "armWeightedVertices": 28934,
+    "legWeightedVertices": 88329,
+    "treeReference": 0.46,
+    "flagReady": true,
+    "flagSource": "glb",
+    "flagError": null,
+    "flagHeight": 0.235,
+    "mode": "walking",
+    "walking": true,
+    "arrived": false,
+    "dir": [
+      -0.7227913016637116,
+      0.45827151165786545,
+      0.5172619798922906
+    ],
+    "faceDir": [
+      -0.6335043463089307,
+      -0.7384582524286807,
+      -0.23097976670624923
+    ],
+    "targetDir": [
+      -0.9550379828736094,
+      -0.044888947943007,
+      0.29306557904550584
+    ],
+    "angleToTarget": 0.6070866466203572,
+    "totalAngle": 0.6070866466203572,
+    "walkedAngle": 0,
+    "routeVersion": 2,
+    "routeStartDir": [
+      -0.7227913016637116,
+      0.45827151165786545,
+      0.5172619798922906
+    ],
+    "dashCount": 10,
+    "dashMeshCount": 1,
+    "stopAngle": 0.075,
+    "hasRing": true,
+    "ringOpacity": 0.9036284471862197,
+    "ringScale": 0.46,
+    "flagVisible": true,
+    "flagChildCount": 1,
+    "flagScale": 1,
+    "uprightDot": 0.999850997339035,
+    "facingDot": 1,
+    "modelForwardDot": 0.9667374556014986,
+    "footGap": 0.008000000000000007,
+    "walkBlend": 0.999993812627275,
+    "walkPhase": 12.592650000000027,
+    "dashVisibleCount": 10,
+    "footprintsActive": 0,
+    "footprintMinFade": 0,
+    "footprintCapacity": 24,
+    "arrivalActive": false,
+    "arrivalProgress": 0,
+    "arrivalDuration": 0.5,
+    "arrivalCount": 0,
+    "gaitShaderActive": true
   },
   "characterReplan": {
     "ready": true,
@@ -766,6 +891,8 @@
     "characterRawHeight": 0.19999999999999998,
     "characterTrianglesBefore": 299966,
     "characterTrianglesAfter": 50000,
+    "armWeightedVertices": 28934,
+    "legWeightedVertices": 88329,
     "treeReference": 0.46,
     "flagReady": true,
     "flagSource": "glb",
@@ -775,48 +902,135 @@
     "walking": true,
     "arrived": false,
     "dir": [
-      -0.7121075491603307,
-      0.4765807906689093,
-      0.5155323349648058
+      -0.7284634909599009,
+      0.4516069172373791,
+      0.5151622410870828
     ],
     "faceDir": [
-      -0.6449055405466414,
-      -0.7342625338223779,
-      -0.21202682659745087
+      -0.6269736556599028,
+      -0.7425527329964906,
+      -0.23562570706079605
     ],
     "targetDir": [
       -0.9550379828736094,
       -0.044888947943007,
       0.29306557904550584
     ],
-    "angleToTarget": 0.6270170003254619,
-    "totalAngle": 0.6360170003254622,
+    "angleToTarget": 0.598086646620357,
+    "totalAngle": 0.6070866466203572,
     "walkedAngle": 0.009,
     "routeVersion": 2,
     "routeStartDir": [
-      -0.7062746374900476,
-      0.48316976286903696,
-      0.517419671724395
+      -0.7227913016637116,
+      0.45827151165786545,
+      0.5172619798922906
     ],
-    "dashCount": 11,
+    "dashCount": 10,
     "dashMeshCount": 1,
     "stopAngle": 0.075,
     "hasRing": true,
-    "ringOpacity": 0.8081008664338464,
+    "ringOpacity": 0.8889259461240256,
+    "ringScale": 0.4721019784056839,
     "flagVisible": true,
     "flagChildCount": 1,
-    "uprightDot": 0.9998755380606801,
-    "facingDot": 0.9999999999999999,
-    "footGap": 0.008000000000000007,
-    "walkBlend": 0.9999802626938532,
-    "walkPhase": 11.374650000000035
+    "flagScale": 1,
+    "uprightDot": 0.9998614239906247,
+    "facingDot": 1,
+    "modelForwardDot": 0.9863519993459279,
+    "footGap": 0.008000000000000451,
+    "walkBlend": 0.9999962471687392,
+    "walkPhase": 13.117650000000028,
+    "dashVisibleCount": 10,
+    "footprintsActive": 0,
+    "footprintMinFade": 0,
+    "footprintCapacity": 24,
+    "arrivalActive": false,
+    "arrivalProgress": 0,
+    "arrivalDuration": 0.5,
+    "arrivalCount": 0,
+    "gaitShaderActive": true
   },
   "characterReplanDelta": {
-    "startShift": 0.008999999999993064,
-    "oldStartShift": 0.18599399999999988,
+    "startShift": 0.008999999999968393,
+    "oldStartShift": 0.2158740000000003,
     "oldTargetShift": 0.14901526636502735
   },
-  "characterArrived": {
+  "characterArrivalFeedback": {
+    "steps": 58,
+    "start": {
+      "mode": "idle",
+      "arrived": true,
+      "hasTarget": true,
+      "arrivalActive": true,
+      "arrivalProgress": 0.1,
+      "arrivalDuration": 0.5,
+      "angleToTarget": 0.0749999999999993,
+      "stopAngle": 0.075,
+      "dashCount": 0,
+      "dashVisibleCount": 0,
+      "footprintsActive": 0,
+      "hasRing": true,
+      "flagVisible": true,
+      "ringScale": 0.501013527534647,
+      "ringOpacity": 0.7863666897889215,
+      "flagScale": 1.0532,
+      "routeVersion": 2,
+      "targetDir": [
+        -0.9550379828736094,
+        -0.044888947943007,
+        0.29306557904550584
+      ]
+    },
+    "mid": {
+      "mode": "idle",
+      "arrived": true,
+      "hasTarget": true,
+      "arrivalActive": true,
+      "arrivalProgress": 0.6000000000000001,
+      "arrivalDuration": 0.5,
+      "angleToTarget": 0.0749999999999993,
+      "stopAngle": 0.075,
+      "dashCount": 0,
+      "dashVisibleCount": 0,
+      "footprintsActive": 0,
+      "hasRing": true,
+      "flagVisible": true,
+      "ringScale": 0.5945880822683336,
+      "ringOpacity": 0.3226857380585986,
+      "flagScale": 1.2352,
+      "routeVersion": 2,
+      "targetDir": [
+        -0.9550379828736094,
+        -0.044888947943007,
+        0.29306557904550584
+      ]
+    },
+    "end": {
+      "mode": "idle",
+      "arrived": true,
+      "hasTarget": false,
+      "arrivalActive": false,
+      "arrivalProgress": 0,
+      "arrivalDuration": 0.5,
+      "angleToTarget": null,
+      "stopAngle": 0.075,
+      "dashCount": 0,
+      "dashVisibleCount": 0,
+      "footprintsActive": 0,
+      "hasRing": false,
+      "flagVisible": false,
+      "ringScale": 0,
+      "ringOpacity": 0,
+      "flagScale": 1,
+      "routeVersion": 2,
+      "targetDir": null
+    },
+    "accepted": false,
+    "routeBefore": 2,
+    "routeAfterRejected": 2,
+    "blockedStillArriving": true
+  },
+  "characterReenabled": {
     "ready": true,
     "loading": false,
     "characterSource": "glb",
@@ -825,59 +1039,64 @@
     "characterRawHeight": 0.19999999999999998,
     "characterTrianglesBefore": 299966,
     "characterTrianglesAfter": 50000,
+    "armWeightedVertices": 28934,
+    "legWeightedVertices": 88329,
     "treeReference": 0.46,
     "flagReady": true,
     "flagSource": "glb",
     "flagError": null,
     "flagHeight": 0.235,
-    "mode": "idle",
-    "walking": false,
-    "arrived": true,
+    "mode": "walking",
+    "walking": true,
+    "arrived": false,
     "dir": [
-      -0.9445293126766319,
-      0.020742081436941562,
-      0.3277714806878001
+      -0.9419282787122388,
+      0.015001395677564956,
+      0.33547887547493127
     ],
     "faceDir": [
-      -0.1756835088831543,
-      -0.8751231254329438,
-      -0.45088226849032176
+      0.26366159954677193,
+      -0.5856613114306971,
+      0.7664746500816016
     ],
     "targetDir": [
-      -0.9550379828736094,
-      -0.044888947943007,
-      0.29306557904550584
+      -0.9004713671851159,
+      -0.060025756825659235,
+      0.43075309098980985
     ],
-    "angleToTarget": 0.07499999999999633,
-    "totalAngle": 0.6360170003254622,
-    "walkedAngle": 0.5610170003254622,
-    "routeVersion": 2,
+    "angleToTarget": 0.1282476360284816,
+    "totalAngle": 0.13724763602848242,
+    "walkedAngle": 0.009,
+    "routeVersion": 3,
     "routeStartDir": [
-      -0.7062746374900476,
-      0.48316976286903696,
-      0.517419671724395
+      -0.9442630532356161,
+      0.02027166877045613,
+      0.3285671099477442
     ],
-    "dashCount": 11,
+    "dashCount": 1,
     "dashMeshCount": 1,
     "stopAngle": 0.075,
     "hasRing": true,
-    "ringOpacity": 0.85423958463904,
+    "ringOpacity": 0.8389316266332162,
+    "ringScale": 0.4644361827504264,
     "flagVisible": true,
     "flagChildCount": 1,
-    "uprightDot": 0.9999999999999999,
-    "facingDot": 0.9999999999999998,
+    "flagScale": 1,
+    "uprightDot": 0.9999816392762982,
+    "facingDot": 1,
+    "modelForwardDot": 0.5957058287476042,
     "footGap": 0.008000000000000451,
-    "walkBlend": 3.3766093187809624e-22,
-    "walkPhase": 43.4626499999999
-  },
-  "characterRingPulse": {
-    "samples": [
-      0.941,
-      0.952,
-      0.868,
-      0.745
-    ],
-    "range": 0.206
+    "walkBlend": 0.3936728086563772,
+    "walkPhase": 44.09264999999994,
+    "dashVisibleCount": 1,
+    "footprintsActive": 1,
+    "footprintMinFade": 0.9545454545454546,
+    "footprintCapacity": 24,
+    "arrivalActive": false,
+    "arrivalProgress": 0,
+    "arrivalDuration": 0.5,
+    "arrivalCount": 1,
+    "gaitShaderActive": true
   },
   "characterCleared": {
     "ready": true,
@@ -888,6 +1107,8 @@
     "characterRawHeight": 0.19999999999999998,
     "characterTrianglesBefore": 299966,
     "characterTrianglesAfter": 50000,
+    "armWeightedVertices": 28934,
+    "legWeightedVertices": 88329,
     "treeReference": 0.46,
     "flagReady": true,
     "flagSource": "glb",
@@ -897,33 +1118,45 @@
     "walking": false,
     "arrived": false,
     "dir": [
-      -0.9445293126766319,
-      0.020742081436941562,
-      0.3277714806878001
+      -0.9419282787122388,
+      0.015001395677564956,
+      0.33547887547493127
     ],
     "faceDir": [
-      -0.1756835088831543,
-      -0.8751231254329438,
-      -0.45088226849032176
+      0.26366159954677193,
+      -0.5856613114306971,
+      0.7664746500816016
     ],
     "targetDir": null,
     "angleToTarget": null,
     "totalAngle": null,
     "walkedAngle": null,
-    "routeVersion": 3,
+    "routeVersion": 4,
     "routeStartDir": null,
     "dashCount": 0,
     "dashMeshCount": 0,
     "stopAngle": 0.075,
     "hasRing": false,
     "ringOpacity": 0,
+    "ringScale": 0,
     "flagVisible": false,
     "flagChildCount": 1,
-    "uprightDot": 0.9999999999999999,
+    "flagScale": 1,
+    "uprightDot": 0.9999816392762982,
     "facingDot": 1,
+    "modelForwardDot": 1,
     "footGap": 0.008000000000000451,
-    "walkBlend": 3.196454516150468e-24,
-    "walkPhase": 43.4626499999999
+    "walkBlend": 0.3936728086563772,
+    "walkPhase": 44.09264999999994,
+    "dashVisibleCount": 0,
+    "footprintsActive": 0,
+    "footprintMinFade": 0,
+    "footprintCapacity": 24,
+    "arrivalActive": false,
+    "arrivalProgress": 0,
+    "arrivalDuration": 0.5,
+    "arrivalCount": 1,
+    "gaitShaderActive": true
   },
   "desktopErrors": [],
   "mobile": {
@@ -956,8 +1189,8 @@
       "adaptiveScale": 1,
       "qualityReductions": 0,
       "render": {
-        "calls": 16,
-        "triangles": 196754,
+        "calls": 17,
+        "triangles": 196782,
         "pixelRatio": 1.5
       }
     },
@@ -1089,7 +1322,7 @@
       "planetAngle": 0.5021031596311463
     },
     "pinch": {
-      "zoom": 0.753,
+      "zoom": 0.742,
       "targetZoom": 0.722
     }
   },
@@ -1204,10 +1437,13 @@
     "desertMesaLandformsPresent": true,
     "characterModelSizedAndGrounded": true,
     "characterMeshOptimized": true,
+    "characterLegAndArmGaitWeights": true,
     "surfaceClickStartsNavigation": true,
     "characterFollowsSphereArc": true,
+    "characterFootprintsFade": true,
     "surfaceClickReplansFromCurrentPoint": true,
-    "characterStopsAtFlag": true,
+    "characterArrivalFeedback": true,
+    "characterReenabledAfterFeedback": true,
     "targetRingPulses": true,
     "characterRouteClearsCleanly": true,
     "followsOrdered": true,

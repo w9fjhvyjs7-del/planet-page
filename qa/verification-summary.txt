@@ -26,10 +26,13 @@
     "desertMesaLandformsPresent": true,
     "characterModelSizedAndGrounded": true,
     "characterMeshOptimized": true,
+    "characterLegAndArmGaitWeights": true,
     "surfaceClickStartsNavigation": true,
     "characterFollowsSphereArc": true,
+    "characterFootprintsFade": true,
     "surfaceClickReplansFromCurrentPoint": true,
-    "characterStopsAtFlag": true,
+    "characterArrivalFeedback": true,
+    "characterReenabledAfterFeedback": true,
     "targetRingPulses": true,
     "characterRouteClearsCleanly": true,
     "followsOrdered": true,
@@ -54,8 +57,8 @@
     "threshold": -0.017775515094399452
   },
   "render": {
-    "calls": 16,
-    "triangles": 352254,
+    "calls": 17,
+    "triangles": 352302,
     "pixelRatio": 1
   },
   "cloudCounts": {
@@ -91,14 +94,14 @@
     },
     "yawRight": {
       "far": 13,
-      "mid": 5,
+      "mid": 4,
       "near": 3,
-      "total": 21,
+      "total": 20,
       "insideTotal": 20,
-      "outsideTotal": 1,
+      "outsideTotal": 0,
       "outside": {
         "far": 0,
-        "mid": 1,
+        "mid": 0,
         "near": 0
       }
     },
@@ -182,10 +185,10 @@
     },
     "corner4": {
       "far": 15,
-      "mid": 4,
+      "mid": 5,
       "near": 2,
-      "total": 21,
-      "insideTotal": 17,
+      "total": 22,
+      "insideTotal": 18,
       "outsideTotal": 4,
       "outside": {
         "far": 2,
@@ -255,17 +258,17 @@
   "inertia": {
     "dragAngle": 0.640059236173343,
     "releaseVelocity": {
-      "x": 0.2950094145223247,
-      "y": 0.10860773945064528
+      "x": 0.8142400989998211,
+      "y": 0.2928184187103741
     },
     "extraAfter60ms": 0,
-    "extraAfter960ms": 0.06162714030306075,
-    "extraAfter4160ms": 0.06153837441826888,
+    "extraAfter960ms": 0.21204617653882935,
+    "extraAfter4160ms": 0.1346765771286686,
     "finalVelocity": {
-      "x": 0.013026780402457272,
-      "y": 0.004795810242604262
+      "x": 0.018769914293140684,
+      "y": 0.006750068719776857
     },
-    "finalViewYaw": -0.16600023079892967
+    "finalViewYaw": -0.1758121219526045
   },
   "returnSeq": [
     {
@@ -284,31 +287,31 @@
     },
     {
       "waitMs": 900,
-      "yaw": -0.3096,
-      "pitch": 0.1106,
-      "targetYaw": -0.2791,
-      "targetPitch": 0.0997
+      "yaw": -0.2887,
+      "pitch": 0.1031,
+      "targetYaw": -0.2602,
+      "targetPitch": 0.0929
     },
     {
       "waitMs": 1200,
-      "yaw": -0.1769,
-      "pitch": 0.0632,
-      "targetYaw": -0.1594,
-      "targetPitch": 0.0569
+      "yaw": -0.1538,
+      "pitch": 0.0549,
+      "targetYaw": -0.1386,
+      "targetPitch": 0.0495
     },
     {
       "waitMs": 1600,
-      "yaw": -0.0879,
-      "pitch": 0.0314,
-      "targetYaw": -0.0792,
-      "targetPitch": 0.0283
+      "yaw": -0.0619,
+      "pitch": 0.0221,
+      "targetYaw": -0.0558,
+      "targetPitch": 0.0199
     },
     {
       "waitMs": 2200,
-      "yaw": -0.033,
-      "pitch": 0.0118,
-      "targetYaw": -0.0297,
-      "targetPitch": 0.0106
+      "yaw": -0.0188,
+      "pitch": 0.0067,
+      "targetYaw": -0.017,
+      "targetPitch": 0.0061
     }
   ],
   "mobile": {
@@ -320,7 +323,7 @@
     },
     "touchPlanetAngle": 0.5021031596311463,
     "pinch": {
-      "zoom": 0.753,
+      "zoom": 0.742,
       "targetZoom": 0.722
     },
     "compact": true
