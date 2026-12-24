@@ -24,6 +24,10 @@ const ZONE_LABELS = {
 
 const PHASE_DURATION = { rise: 0.8, zoom: 0.52, orbit: 1.3 };
 const CLOSE_DURATION = 0.8;
+/** 聚焦后拖动环绕建筑的灵敏度（弧度 / 像素）与俯仰限制 */
+const ORBIT_DRAG_SPEED = 0.0062;
+const ORBIT_MIN_ELEVATION = 0.035;
+const ORBIT_MAX_ELEVATION = 1.2;
 
 function easeInOutCubic(t) {
   return t < 0.5 ? 4 * t * t * t : 1 - Math.pow(-2 * t + 2, 3) / 2;
@@ -64,6 +68,10 @@ export function createLandmarkDetail({
   /** 聚焦建筑的世界中心与取景半径，用于通知外部隐藏挡在镜头前的树 */
   let currentFocusCenter = null;
   let currentFocusRadius = 0.3;
+  /** 聚焦后环绕观察：相机绕建筑本地"上"轴旋转 yaw，并按 elevation 俯仰 */
+  let currentOrbitView = null;
+  let orbitYaw = 0;
+  let orbitElevation = 0;
 
   /** 飞入路径的三段 */
   const legs = [];
@@ -95,6 +103,11 @@ export function createLandmarkDetail({
   const _axisQuat = new THREE.Quaternion();
   const _dir = new THREE.Vector3();
   const _upRef = new THREE.Vector3();
+  const _orbitDir = new THREE.Vector3();
+  const _orbitPos = new THREE.Vector3();
+  const _orbitTarget = new THREE.Vector3();
+  const _lookForward = new THREE.Vector3();
+  const _screenRight = new THREE.Vector3();
 
   function isEngaged() {
     return mode !== 'idle';
@@ -197,19 +210,40 @@ export function createLandmarkDetail({
       .addScaledVector(_up, height * 0.22);
 
     _target.copy(_center).addScaledVector(_up, height * 0.06);
+    const targetUp = height * 0.06;
 
     // 把画面里的建筑挪到面板以外的可视区域中心。
+    let panelShiftRight = 0;
+    let panelShiftUp = 0;
     if (narrow) {
       const shiftWorld = (panelHeight + 24) * 0.5 * ((2 * distance * tanV) / vh);
       _target.addScaledVector(_up, -shiftWorld);
+      panelShiftUp = -shiftWorld;
     } else if (panelWidth > 0) {
       const shiftWorld = (panelWidth + 40) * 0.5 * ((2 * distance * tanV) / vh);
       _target.addScaledVector(_right, shiftWorld);
+      panelShiftRight = shiftWorld;
     }
 
     const frontPos = _pos.clone();
     const frontTarget = _target.clone();
     const frontQuat = lookAtQuaternion(_pos, _target, _up);
+
+    // ---- 正面机位的球坐标参数：聚焦后拖动时绕建筑中心环绕观察 ----
+    const frontElevationOffset = height * 0.22;
+    const orbitRadius = Math.hypot(distance, frontElevationOffset);
+    const baseElevation = Math.atan2(frontElevationOffset, distance);
+    const orbitView = {
+      center: _center.clone(),
+      up: _up.clone(),
+      right: _right.clone(),
+      front: _front.clone(),
+      radius: orbitRadius,
+      baseElevation,
+      targetUp,
+      panelShiftRight,
+      panelShiftUp,
+    };
 
     // ---- 上方机位：沿建筑本地"上"方向抬高，略微偏向正面，俯视建筑 ----
     const overheadDir = _up.clone().addScaledVector(_front, 0.14).normalize();
@@ -248,6 +282,7 @@ export function createLandmarkDetail({
       zoomQuat,
       frontPos,
       frontQuat,
+      orbitView,
       orbit: {
         center: _center.clone(),
         startDir: overheadDir,
@@ -384,6 +419,9 @@ export function createLandmarkDetail({
     toQuat.copy(poses.frontQuat);
     currentFocusCenter = poses.center.clone();
     currentFocusRadius = poses.focusRadius;
+    currentOrbitView = poses.orbitView;
+    orbitYaw = 0;
+    orbitElevation = poses.orbitView.baseElevation;
     buildLegs(poses);
 
     mode = 'in';
@@ -408,6 +446,7 @@ export function createLandmarkDetail({
     hidePanel();
     if (onViewUpdate) onViewUpdate(null, null, 0, false);
     currentFocusCenter = null;
+    currentOrbitView = null;
     if (!savedPose) {
       mode = 'idle';
       currentId = null;
@@ -474,6 +513,59 @@ export function createLandmarkDetail({
     camera.quaternion.slerpQuaternions(leg.fromQuat, leg.toQuat, t);
   }
 
+  /** 按当前环绕参数（yaw + 俯仰角）摆放相机，保持建筑居中并避让详情面板。 */
+  function applyOrbitPose() {
+    const o = currentOrbitView;
+    if (!o) {
+      camera.position.copy(toPos);
+      camera.quaternion.copy(toQuat);
+      return;
+    }
+    const elev = clamp(orbitElevation, ORBIT_MIN_ELEVATION, ORBIT_MAX_ELEVATION);
+    _orbitDir
+      .copy(o.front)
+      .multiplyScalar(Math.cos(orbitYaw))
+      .addScaledVector(o.right, Math.sin(orbitYaw));
+    const cosE = Math.cos(elev);
+    const sinE = Math.sin(elev);
+    _orbitPos
+      .copy(o.center)
+      .addScaledVector(_orbitDir, o.radius * cosE)
+      .addScaledVector(o.up, o.radius * sinE);
+
+    _lookForward.copy(o.center).sub(_orbitPos).normalize();
+    _screenRight.crossVectors(_lookForward, o.up);
+    if (_screenRight.lengthSq() < 1e-8) _screenRight.copy(o.right);
+    else _screenRight.normalize();
+    _orbitTarget
+      .copy(o.center)
+      .addScaledVector(o.up, o.targetUp + o.panelShiftUp)
+      .addScaledVector(_screenRight, o.panelShiftRight);
+
+    camera.position.copy(_orbitPos);
+    _matrix.lookAt(_orbitPos, _orbitTarget, o.up);
+    camera.quaternion.setFromRotationMatrix(_matrix);
+  }
+
+  /** 聚焦后拖动：绕建筑旋转视角（dx 左右环绕，dy 上下俯仰）。 */
+  function dragOrbit(dx, dy) {
+    if (mode !== 'focused' || !currentOrbitView) return false;
+    if (!Number.isFinite(dx) || !Number.isFinite(dy)) return false;
+    orbitYaw -= dx * ORBIT_DRAG_SPEED;
+    orbitElevation = clamp(
+      orbitElevation + dy * ORBIT_DRAG_SPEED,
+      ORBIT_MIN_ELEVATION,
+      ORBIT_MAX_ELEVATION,
+    );
+    applyOrbitPose();
+    return true;
+  }
+
+  /** 是否处于可拖动环绕的状态（飞入 / 回景动画期间不可拖）。 */
+  function canOrbit() {
+    return mode === 'focused' && Boolean(currentOrbitView);
+  }
+
   /** 把当前镜头与建筑的位置同步给外部（用于隐藏/恢复挡镜头的树）。 */
   function syncViewOcclusion() {
     if (!onViewUpdate) return;
@@ -489,8 +581,7 @@ export function createLandmarkDetail({
     if (mode === 'idle') return false;
 
     if (mode === 'focused') {
-      camera.position.copy(toPos);
-      camera.quaternion.copy(toQuat);
+      applyOrbitPose();
       syncViewOcclusion();
       return true;
     }
@@ -556,6 +647,8 @@ export function createLandmarkDetail({
     close,
     update,
     isEngaged,
+    dragOrbit,
+    canOrbit,
     getState() {
       return {
         mode,
@@ -563,6 +656,13 @@ export function createLandmarkDetail({
         hasObject: Boolean(currentObject),
         panelOpen: panelEl ? panelEl.classList.contains('is-open') : false,
         leg: mode === 'in' ? legIndex : null,
+        orbitYaw: mode === 'focused' ? +orbitYaw.toFixed(4) : null,
+        orbitElevation:
+          mode === 'focused' && currentOrbitView
+            ? +orbitElevation.toFixed(4)
+            : null,
+        baseElevation:
+          currentOrbitView ? +currentOrbitView.baseElevation.toFixed(4) : null,
       };
     },
   };

@@ -2611,6 +2611,9 @@ const state = {
   lastMoveAt: 0,
   lastMoveSeenAt: 0,
   tap: null,
+  orbitDragId: null,
+  orbitLastX: 0,
+  orbitLastY: 0,
 };
 
 const planetStepY = new THREE.Quaternion();
@@ -2638,6 +2641,7 @@ const landmarkDetail = createLandmarkDetail({
     state.dragging = false;
     state.dragId = null;
     state.pinch = null;
+    state.orbitDragId = null;
     view.targetYaw = 0;
     view.targetPitch = 0;
     canvas.classList.remove('is-dragging');
@@ -2709,10 +2713,19 @@ canvas.addEventListener('pointerdown', (event) => {
       multi: false,
     };
     state.pinch = null;
+    state.orbitDragId = null;
     if (landmarkDetail.isEngaged()) {
-      // 聚焦/回景动画期间不响应自由旋转，但仍保留点击，用于切换建筑或关闭详情。
+      // 飞入 / 回景动画期间不响应自由旋转；已聚焦在建筑正面时允许拖动绕建筑旋转。
       state.dragging = false;
       state.dragId = null;
+      if (landmarkDetail.canOrbit()) {
+        state.orbitDragId = event.pointerId;
+        state.orbitLastX = event.clientX;
+        state.orbitLastY = event.clientY;
+        canvas.classList.add('is-dragging');
+      } else {
+        state.orbitDragId = null;
+      }
     } else {
       state.dragging = true;
       state.dragId = event.pointerId;
@@ -2728,6 +2741,8 @@ canvas.addEventListener('pointerdown', (event) => {
     if (state.tap) state.tap.multi = true;
     state.dragging = false;
     state.dragId = null;
+    state.orbitDragId = null;
+    canvas.classList.remove('is-dragging');
     state.velX = 0;
     state.velY = 0;
     state.pinch = landmarkDetail.isEngaged()
@@ -2751,6 +2766,16 @@ canvas.addEventListener('pointermove', (event) => {
     Math.hypot(event.clientX - state.tap.x, event.clientY - state.tap.y) > 6
   ) {
     state.tap.moved = true;
+  }
+
+  if (state.orbitDragId === event.pointerId && state.pointers.size === 1) {
+    event.preventDefault();
+    const dx = event.clientX - state.orbitLastX;
+    const dy = event.clientY - state.orbitLastY;
+    state.orbitLastX = event.clientX;
+    state.orbitLastY = event.clientY;
+    landmarkDetail.dragOrbit(dx, dy);
+    return;
   }
 
   if (state.pinch && state.pointers.size >= 2) {
@@ -2805,6 +2830,10 @@ function releasePointer(event) {
   );
   state.tap = null;
   state.pointers.delete(event.pointerId);
+  if (event.pointerId === state.orbitDragId) {
+    state.orbitDragId = null;
+    canvas.classList.remove('is-dragging');
+  }
   try {
     if (canvas.hasPointerCapture(event.pointerId)) {
       canvas.releasePointerCapture(event.pointerId);
@@ -3366,6 +3395,9 @@ const debug = {
   },
   focusLandmark(id) {
     return landmarkDetail.focusById(id);
+  },
+  orbitLandmark(dx, dy) {
+    return landmarkDetail.dragOrbit(Number(dx) || 0, Number(dy) || 0);
   },
   closeLandmark() {
     return landmarkDetail.close();
