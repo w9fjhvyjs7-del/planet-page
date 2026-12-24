@@ -42,8 +42,11 @@ const TUNING = {
   cloudOutsideCounts: { far: 2, mid: 2, near: 2 }, // 镜头外上方、下方各增加的云数
   cloudSpread: { far: 1.16, mid: 1.0 }, // 云层横向分布范围倍率
   cloudViewTilt: { far: 0.462, mid: 0.748, near: 1.045 }, // 上下观察云朵的俯仰角倍率（上一版 +10%）
-  cameraDistanceScale: 1.587, // 在上一版 1.38 基础上再拉远 15%（1.38 × 1.15）
-  planetSizeScale: 1.1, // 星球与贴地地形的可见尺寸放大 10%（相机距离不变）
+  cameraDistanceScale: 2.2218, // 随星球一起再拉远 40%，初始画面的星球占比与上一版一致
+  planetSizeScale: 1.54, // 在上一版 1.1 基础上再放大 40%
+  cloudDepthScale: 1.68, // 1.4 × 1.2：同步放大间距，再额外留出防穿模的余量
+  nearCloudForward: 0.8, // 近景云再向观察者方向挪远，给放大后的星球留出间隙
+  surfaceCloudLift: 0.14, // 贴地云再抬高一些，避免放大后与沙丘 / 山脊穿模
   dragSensitivity: 6.2, // 整条视口长边约对应 6.2 rad，与上一版自由旋转手感一致
   inertiaDecay: 2.6, // 松手后自由旋转的惯性衰减速度
   damping: 11, // 视角 lerp 阻尼（越大越快）
@@ -55,7 +58,7 @@ const TUNING = {
   cloudDriftScale: 0.35, // 背景云朵横向漂移整体倍率（调低后云朵更安静）
   fogDensity: 0.024,
   fogColor: '#d7ecfa',
-  minZoom: 0.86,
+  minZoom: 0.55,
   maxZoom: 1.22,
   skyRadius: 92,
   starRadius: 68,
@@ -1296,10 +1299,10 @@ const sunLight = new THREE.DirectionalLight(0xfff2dc, 2.22);
 sunLight.position.set(-4.0, 8.2, 5.0);
 sunLight.castShadow = true;
 sunLight.shadow.mapSize.set(compact ? 1024 : 2048, compact ? 1024 : 2048);
-sunLight.shadow.camera.left = -3.7;
-sunLight.shadow.camera.right = 3.7;
-sunLight.shadow.camera.top = 3.7;
-sunLight.shadow.camera.bottom = -3.7;
+sunLight.shadow.camera.left = -5.2;
+sunLight.shadow.camera.right = 5.2;
+sunLight.shadow.camera.top = 5.2;
+sunLight.shadow.camera.bottom = -5.2;
 sunLight.shadow.camera.near = 1.5;
 sunLight.shadow.camera.far = 18;
 sunLight.shadow.bias = -0.00025;
@@ -1517,6 +1520,15 @@ function buildCloudDefs() {
     }
   }
 
+  // 相机和星球整体放大后，云层深度也按同比例拉开，保持上一版屏幕构图；
+  // 近景云再向观察者方向多挪一点，作为防穿模的额外间隙。
+  const depthScale = TUNING.cloudDepthScale;
+  for (const list of [far, mid, near]) {
+    for (const def of list) {
+      def.z = def.z * depthScale + (def.kind === 'near' ? TUNING.nearCloudForward : 0);
+    }
+  }
+
   return { far, mid, near };
 }
 
@@ -1531,9 +1543,10 @@ let cloudLayoutAspect = aspect;
  */
 function layoutCloud(cloud, resetPosition) {
   const def = cloud.def;
-  const depth = baseDistance - def.z;
+  const depth = baseDistance - cloud.z;
   const halfHeightAtDepth = depth * TAN_HALF_FOV;
-  const planetRadiusOnScreen = PLANET_RADIUS / (baseDistance * TAN_HALF_FOV);
+  const planetVisualRadius = PLANET_RADIUS * TUNING.planetSizeScale;
+  const planetRadiusOnScreen = planetVisualRadius / (baseDistance * TAN_HALF_FOV);
   let initialX = 0;
   let initialY = 0;
   const sizeScale = TUNING.cloudSizeScale[def.kind] ?? 1;
@@ -1548,7 +1561,7 @@ function layoutCloud(cloud, resetPosition) {
     // def.v 表示云朵的视觉中心；云团原点在云底，需要补偿 centerY。
     initialY = def.v * halfHeightAtDepth - cloud.centerY * outsideScale;
   } else if (def.kind === 'near') {
-    cloud.width = ((def.pw * PLANET_RADIUS * depth) / baseDistance) * sizeScale;
+    cloud.width = ((def.pw * planetVisualRadius * depth) / baseDistance) * sizeScale;
     if (def.start === 'center') {
       initialX = def.px * planetRadiusOnScreen * halfHeightAtDepth;
       initialY = def.py * planetRadiusOnScreen * halfHeightAtDepth;
@@ -1816,7 +1829,7 @@ function registerSurfaceCloud(index) {
     speed:
       (surfaceCloudRng() < 0.5 ? -1 : 1) * (0.007 + surfaceCloudRng() * 0.005),
     orbitStart: (surfaceCloudRng() - 0.5) * 0.04,
-    altitude: PLANET_RADIUS + 0.54 + surfaceCloudRng() * 0.16,
+    altitude: PLANET_RADIUS + 0.54 + TUNING.surfaceCloudLift + surfaceCloudRng() * 0.16,
     phase: surfaceCloudRng() * TAU,
     wobbleSpeed: 0.08 + surfaceCloudRng() * 0.07,
     firstPuff: surfacePuffData.length,
@@ -2236,6 +2249,35 @@ if (window.visualViewport) {
 
 resizeRenderer();
 
+function cloudClearanceAudit() {
+  scene.updateMatrixWorld(true);
+  const radius = planetMesh.geometry.boundingSphere.radius * planetRoot.scale.x;
+  const instance = new THREE.Matrix4();
+  const world = new THREE.Matrix4();
+  const center = new THREE.Vector3();
+  const scale = new THREE.Vector3();
+  let minGap = Infinity;
+  let intersections = 0;
+  const offenders = [];
+  const auditGroup = (name, mesh) => {
+    for (let p = 0; p < mesh.count; p++) {
+      mesh.getMatrixAt(p, instance);
+      world.multiplyMatrices(mesh.matrixWorld, instance);
+      center.setFromMatrixPosition(world);
+      scale.setFromMatrixScale(world);
+      const gap = center.length() - Math.max(scale.x, scale.y, scale.z) - radius;
+      if (gap < minGap) minGap = gap;
+      if (gap < 0) {
+        intersections += 1;
+        if (offenders.length < 8) offenders.push({ group: name, puff: p, gap: +gap.toFixed(3) });
+      }
+    }
+  };
+  for (const layer of cloudLayers) auditGroup(layer.key, layer.mesh);
+  auditGroup('surface', surfaceCloudMesh);
+  return { radius, minGap: +minGap.toFixed(4), intersections, offenders };
+}
+
 // 初始朝向：让高地区、一段 S 形黄河和疏密有致的树林同时落在正面视线中。
 // 之后星球只响应拖动与惯性，静止时不会自动旋转。
 const INITIAL_QUATERNION = new THREE.Quaternion(
@@ -2389,6 +2431,9 @@ const debug = {
       worldRadius: localRadius * planetRoot.scale.x,
       atmosphereScale: atmosphereMesh.scale.x,
     };
+  },
+  getCloudClearanceAudit() {
+    return cloudClearanceAudit();
   },
   getConfig() {
     const cloudsByLayer = {

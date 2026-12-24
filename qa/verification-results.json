@@ -53,7 +53,7 @@
     "puffs": 343
   },
   "renderInfo": {
-    "baseDistance": 13.58996656864613,
+    "baseDistance": 19.025953196104584,
     "render": {
       "calls": 14,
       "triangles": 302252,
@@ -135,8 +135,11 @@
           "mid": 0.748,
           "near": 1.045
         },
-        "cameraDistanceScale": 1.587,
-        "planetSizeScale": 1.1,
+        "cameraDistanceScale": 2.2218,
+        "planetSizeScale": 1.54,
+        "cloudDepthScale": 1.68,
+        "nearCloudForward": 0.8,
+        "surfaceCloudLift": 0.14,
         "dragSensitivity": 6.2,
         "inertiaDecay": 2.6,
         "damping": 11,
@@ -148,7 +151,7 @@
         "cloudDriftScale": 0.35,
         "fogDensity": 0.024,
         "fogColor": "#d7ecfa",
-        "minZoom": 0.86,
+        "minZoom": 0.55,
         "maxZoom": 1.22,
         "skyRadius": 92,
         "starRadius": 68
@@ -156,10 +159,13 @@
     }
   },
   "planet": {
-    "scale": 1.1,
+    "scale": 1.54,
     "localRadius": 2.2715273590289806,
-    "worldRadius": 2.498680094931879,
-    "atmosphereScale": 1.1
+    "worldRadius": 3.49815213290463,
+    "atmosphereScale": 1.54
+  },
+  "zoomCapacity": {
+    "zoom": 0.55
   },
   "dom": {
     "skyDiv": false,
@@ -167,7 +173,7 @@
     "visibleTextNodes": 0,
     "stageBackgroundImage": "none",
     "bodyBackgroundImage": "none",
-    "canvasAlpha": "0.996905",
+    "canvasAlpha": "1",
     "canvasRect": {
       "x": 0,
       "y": 0,
@@ -185,11 +191,11 @@
       "status": 200
     },
     {
-      "name": "three.module.min.js",
+      "name": "terrain.js",
       "status": 200
     },
     {
-      "name": "terrain.js",
+      "name": "three.module.min.js",
       "status": 200
     },
     {
@@ -213,8 +219,8 @@
   },
   "drag": {
     "view": {
-      "yaw": -0.5755168936972141,
-      "pitch": 0.20554175404928196,
+      "yaw": -0.5755290634455607,
+      "pitch": 0.20554610037886478,
       "targetYaw": -0.6027777777777779,
       "targetPitch": 0.21527777777777773
     },
@@ -238,23 +244,23 @@
     },
     "layerTransforms": {
       "sky": [
-        -0.010277087702464098,
-        -0.028775844684860708,
+        -0.01027730501894324,
+        -0.028776453172278033,
         0
       ],
       "far": [
-        -0.02620657364128345,
-        -0.0733784039463948,
+        -0.02620712779830526,
+        -0.07337995558930899,
         0
       ],
       "mid": [
-        -0.06114867182966138,
-        -0.1712162758749212,
+        -0.06114996486271227,
+        -0.17121989637505428,
         0
       ],
       "near": [
-        -0.12332505242956918,
-        -0.34531013621832846,
+        -0.12332766022731886,
+        -0.3453174380673364,
         0
       ],
       "follows": {
@@ -265,8 +271,8 @@
       }
     },
     "angularVelocityWhileHeld": {
-      "x": 0.24912453249169858,
-      "y": 0.09099243169832766
+      "x": 0.23802756438587727,
+      "y": 0.08657146338147297
     },
     "planetQuatDeltaFromRest": 0.640059236173343,
     "cloudLayers": {
@@ -276,26 +282,26 @@
     },
     "surfaceCloudCount": 7,
     "heldCloudTilt": {
-      "pitch": 0.21515824530515865,
+      "pitch": 0.21515829866652428,
       "net": {
-        "far": 0.0994031093309833,
-        "mid": 0.16093836748825865,
-        "near": 0.22484036634389076
+        "far": 0.09940313398393422,
+        "mid": 0.16093840740256016,
+        "near": 0.22484042210651786
       },
       "local": {
-        "far": 0.12683578560739103,
-        "mid": 0.2249479454665434,
-        "near": 0.353935313526986
+        "far": 0.12683581706391606,
+        "mid": 0.22494800125585115,
+        "near": 0.3539354013064324
       }
     }
   },
   "returnSequence": [
     {
       "waitMs": 120,
-      "yaw": -0.5594,
-      "pitch": 0.1998,
-      "targetYaw": -0.524,
-      "targetPitch": 0.1872
+      "yaw": -0.5853,
+      "pitch": 0.2091,
+      "targetYaw": -0.562,
+      "targetPitch": 0.2007
     },
     {
       "waitMs": 500,
@@ -313,32 +319,32 @@
     },
     {
       "waitMs": 1200,
-      "yaw": -0.1162,
-      "pitch": 0.0415,
-      "targetYaw": -0.1047,
-      "targetPitch": 0.0374
+      "yaw": -0.1247,
+      "pitch": 0.0445,
+      "targetYaw": -0.1123,
+      "targetPitch": 0.0401
     },
     {
       "waitMs": 1600,
-      "yaw": -0.0436,
-      "pitch": 0.0156,
-      "targetYaw": -0.0393,
-      "targetPitch": 0.014
+      "yaw": -0.0468,
+      "pitch": 0.0167,
+      "targetYaw": -0.0422,
+      "targetPitch": 0.0151
     },
     {
       "waitMs": 2200,
-      "yaw": -0.0115,
-      "pitch": 0.0041,
-      "targetYaw": -0.0104,
-      "targetPitch": 0.0037
+      "yaw": -0.0124,
+      "pitch": 0.0044,
+      "targetYaw": -0.0112,
+      "targetPitch": 0.004
     }
   ],
   "returned": {
     "view": {
-      "yaw": -0.011538297105105693,
-      "pitch": 0.004120820394680604,
-      "targetYaw": -0.010397325411194864,
-      "targetPitch": 0.003713330503998165
+      "yaw": -0.012374918042967083,
+      "pitch": 0.004419613586773958,
+      "targetYaw": -0.011151216566668851,
+      "targetPitch": 0.003982577345238875
     },
     "angularVelocity": {
       "x": 0,
@@ -348,17 +354,17 @@
   "inertia": {
     "dragAngle": 0.640059236173343,
     "releaseVelocity": {
-      "x": 0.42896336315853034,
-      "y": 0.15522052460429153
+      "x": 0.48529091920940165,
+      "y": 0.1733181993901155
     },
     "extraAfter60ms": 0,
-    "extraAfter960ms": 0.12097273229322152,
-    "extraAfter4160ms": 0.06388201696163794,
+    "extraAfter960ms": 0.1366527730618823,
+    "extraAfter4160ms": 0.07180907735793432,
     "finalVelocity": {
-      "x": 0.005162244753886071,
-      "y": 0.0018679598484447257
+      "x": 0.006650875795254408,
+      "y": 0.002375312975315334
     },
-    "finalViewYaw": -0.09661534782275442
+    "finalViewYaw": -0.1080685082827927
   },
   "clamp": {
     "targetYaw": -0.82,
@@ -381,11 +387,11 @@
       }
     },
     "yawRight": {
-      "far": 11,
+      "far": 13,
       "mid": 4,
       "near": 3,
-      "total": 18,
-      "insideTotal": 18,
+      "total": 20,
+      "insideTotal": 20,
       "outsideTotal": 0,
       "outside": {
         "far": 0,
@@ -394,11 +400,11 @@
       }
     },
     "yawLeft": {
-      "far": 11,
+      "far": 13,
       "mid": 4,
       "near": 3,
-      "total": 18,
-      "insideTotal": 17,
+      "total": 20,
+      "insideTotal": 19,
       "outsideTotal": 1,
       "outside": {
         "far": 0,
@@ -433,11 +439,11 @@
       }
     },
     "corner1": {
-      "far": 13,
+      "far": 15,
       "mid": 5,
       "near": 2,
-      "total": 20,
-      "insideTotal": 16,
+      "total": 22,
+      "insideTotal": 18,
       "outsideTotal": 4,
       "outside": {
         "far": 2,
@@ -446,11 +452,11 @@
       }
     },
     "corner2": {
-      "far": 13,
+      "far": 15,
       "mid": 4,
       "near": 3,
-      "total": 20,
-      "insideTotal": 16,
+      "total": 22,
+      "insideTotal": 18,
       "outsideTotal": 4,
       "outside": {
         "far": 2,
@@ -459,11 +465,11 @@
       }
     },
     "corner3": {
-      "far": 13,
+      "far": 15,
       "mid": 5,
       "near": 3,
-      "total": 21,
-      "insideTotal": 16,
+      "total": 23,
+      "insideTotal": 18,
       "outsideTotal": 5,
       "outside": {
         "far": 2,
@@ -472,11 +478,11 @@
       }
     },
     "corner4": {
-      "far": 13,
+      "far": 15,
       "mid": 6,
       "near": 2,
-      "total": 21,
-      "insideTotal": 16,
+      "total": 23,
+      "insideTotal": 18,
       "outsideTotal": 5,
       "outside": {
         "far": 2,
@@ -511,14 +517,24 @@
       "near": -0.4935
     }
   },
+  "cloudClearance": {
+    "worstGap": 0.554,
+    "intersections": 0,
+    "cases": 36,
+    "worstCase": {
+      "zoom": 0.55,
+      "view": "rest",
+      "minGap": 0.554
+    }
+  },
   "restDrift": {
     "world": [
+      0.003,
+      -0.003,
       0.002,
-      -0.002,
-      0.002,
-      0.002
+      0.003
     ],
-    "surface": 0.007626448751777857
+    "surface": 0.006779065557250179
   },
   "desktopErrors": [],
   "mobile": {
@@ -545,9 +561,9 @@
       "dragging": false,
       "pinching": false,
       "pointers": 0,
-      "baseDistance": 29.627933952810594,
+      "baseDistance": 41.47910753393483,
       "aspect": 0.46208530805687204,
-      "planetScale": 1.1,
+      "planetScale": 1.54,
       "adaptiveScale": 1,
       "qualityReductions": 0,
       "render": {
@@ -648,30 +664,30 @@
     },
     "touchDrag": {
       "view": {
-        "yaw": -0.4569788229688526,
-        "pitch": 0.17136705861331974,
+        "yaw": -0.4569829020794376,
+        "pitch": 0.1713685882797891,
         "targetYaw": -0.47014218009478675,
         "targetPitch": 0.17630331753554504
       },
       "layers": {
         "sky": [
-          -0.008568352930665988,
-          -0.02284894114844263,
+          -0.008568429413989454,
+          -0.02284914510397188,
           0
         ],
         "far": [
-          -0.021849299973198268,
-          -0.05826479992852871,
+          -0.02184949500567311,
+          -0.0582653200151283,
           0
         ],
         "mid": [
-          -0.05098169993746262,
-          -0.13595119983323364,
+          -0.05098215501323725,
+          -0.13595241336863267,
           0
         ],
         "near": [
-          -0.10282023516799184,
-          -0.27418729378131157,
+          -0.10282115296787346,
+          -0.27418974124766254,
           0
         ],
         "follows": {
@@ -684,15 +700,15 @@
       "planetAngle": 0.5021031596311463
     },
     "pinch": {
-      "zoom": 0.864,
-      "targetZoom": 0.86
+      "zoom": 0.77,
+      "targetZoom": 0.722
     }
   },
   "mobileErrors": [],
   "viewports": {
     "fullhd": {
       "aspect": 1.778,
-      "baseDistance": 13.59,
+      "baseDistance": 19.026,
       "compact": false,
       "layers": {
         "far": 17,
@@ -710,7 +726,7 @@
     },
     "tablet": {
       "aspect": 0.75,
-      "baseDistance": 18.254,
+      "baseDistance": 25.556,
       "compact": true,
       "layers": {
         "far": 14,
@@ -728,7 +744,7 @@
     },
     "landscape": {
       "aspect": 2.164,
-      "baseDistance": 13.59,
+      "baseDistance": 19.026,
       "compact": true,
       "layers": {
         "far": 14,
@@ -746,7 +762,7 @@
     },
     "small": {
       "aspect": 0.563,
-      "baseDistance": 24.339,
+      "baseDistance": 34.074,
       "compact": true,
       "layers": {
         "far": 14,
@@ -788,8 +804,10 @@
     "verticalCloudDensityEven": true,
     "mobileCloudsRemainAfterParallax": true,
     "cloudObservationTilt": true,
-    "cameraPulledBack15Percent": true,
-    "planetSizeUp10Percent": true,
+    "initialPlanetCompositionPreserved": true,
+    "planetSizeUp40Percent": true,
+    "zoomCapacityIncreased": true,
+    "cloudClearanceAcrossZoomAndView": true,
     "greenTerrainReliefStrengthened": true,
     "desertDuneReliefStrengthened": true,
     "desertMesaLandformsPresent": true,

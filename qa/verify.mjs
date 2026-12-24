@@ -142,6 +142,13 @@ results.renderInfo = {
   config: d0.config,
 };
 results.planet = d0.planet;
+results.zoomCapacity = await cdp.evaluate(`(()=>{
+  const d = window.__planetDebug;
+  d.setZoom(d.getConfig().params.minZoom);
+  const zoom = d.getState().zoom;
+  d.resetView();
+  return { zoom };
+})()`);
 results.dom = await cdp.evaluate(`({
   skyDiv: Boolean(document.querySelector('#sky')),
   bodyText: document.body.innerText.trim(),
@@ -265,6 +272,36 @@ for (const [name, yaw, pitch] of [
 results.cloudTiltDown = await cdp.evaluate(`(()=>{window.__planetDebug.setView(0,0.3); return window.__planetDebug.getCloudTilt();})()`);
 results.cloudTiltUp = await cdp.evaluate(`(()=>{window.__planetDebug.setView(0,-0.3); return window.__planetDebug.getCloudTilt();})()`);
 await cdp.evaluate('window.__planetDebug.resetView()');
+await sleep(160);
+
+// no cloud may cut into the planet at any zoom / parallax angle
+results.cloudClearance = { worstGap: Infinity, intersections: 0, cases: 0, worstCase: null };
+for (const zoom of [0.55, 0.86, 1, 1.22]) {
+  await cdp.evaluate(`window.__planetDebug.setZoom(${zoom})`);
+  await sleep(100);
+  for (const [name, yaw, pitch] of [
+    ['rest', 0, 0],
+    ['yawRight', 0.82, 0],
+    ['yawLeft', -0.82, 0],
+    ['pitchUp', 0, 0.48],
+    ['pitchDown', 0, -0.48],
+    ['corner1', 0.82, 0.48],
+    ['corner2', -0.82, 0.48],
+    ['corner3', 0.82, -0.48],
+    ['corner4', -0.82, -0.48],
+  ]) {
+    await cdp.evaluate(`window.__planetDebug.setView(${yaw},${pitch})`);
+    await sleep(70);
+    const audit = await cdp.evaluate('window.__planetDebug.getCloudClearanceAudit()');
+    results.cloudClearance.cases += 1;
+    results.cloudClearance.intersections += audit.intersections;
+    if (audit.minGap < results.cloudClearance.worstGap) {
+      results.cloudClearance.worstGap = audit.minGap;
+      results.cloudClearance.worstCase = { zoom, view: name, minGap: audit.minGap };
+    }
+  }
+}
+await cdp.evaluate('window.__planetDebug.setZoom(1); window.__planetDebug.resetView()');
 await sleep(160);
 
 // clouds & particles still drift at rest (world + surface)
@@ -414,14 +451,23 @@ const checks = {
       (i === 0 || results.cloudTiltDown.net[k] > results.cloudTiltDown.net[a[i-1]]) &&
       Math.abs(results.cloudTiltDown.net[k] - 0.3 * exp.cloudViewTilt[k]) < 1e-6 &&
       Math.abs(results.cloudTiltUp.net[k] + 0.3 * exp.cloudViewTilt[k]) < 1e-6),
-  cameraPulledBack15Percent:
-    Math.abs(exp.cameraDistanceScale - 1.587) < 1e-6 &&
-    Math.abs(results.renderInfo.baseDistance - (2 * 1.35 * exp.cameraDistanceScale / Math.tan(17.5 * Math.PI / 180))) < 0.01,
-  planetSizeUp10Percent:
-    Math.abs(exp.planetSizeScale - 1.1) < 1e-6 &&
-    Math.abs(results.planet.scale - 1.1) < 1e-6 &&
-    Math.abs(results.planet.worldRadius / results.planet.localRadius - 1.1) < 1e-6 &&
-    Math.abs(results.planet.atmosphereScale - 1.1) < 1e-6,
+  initialPlanetCompositionPreserved:
+    Math.abs(exp.cameraDistanceScale - 2.2218) < 1e-6 &&
+    Math.abs(exp.planetSizeScale / exp.cameraDistanceScale - 1.1 / 1.587) < 1e-6 &&
+    Math.abs(results.renderInfo.baseDistance - (2 * 1.35 * exp.cameraDistanceScale / Math.tan(17.5 * Math.PI / 180))) < 0.01 &&
+    Math.abs(results.planet.worldRadius / results.renderInfo.baseDistance - 0.18386212227310905) < 1e-5,
+  planetSizeUp40Percent:
+    Math.abs(exp.planetSizeScale - 1.54) < 1e-6 &&
+    Math.abs(results.planet.scale - 1.54) < 1e-6 &&
+    Math.abs(results.planet.worldRadius / results.planet.localRadius - 1.54) < 1e-6 &&
+    Math.abs(results.planet.atmosphereScale - 1.54) < 1e-6,
+  zoomCapacityIncreased:
+    Math.abs(exp.minZoom - 0.55) < 1e-6 &&
+    Math.abs(results.zoomCapacity.zoom - 0.55) < 1e-6,
+  cloudClearanceAcrossZoomAndView:
+    results.cloudClearance.cases === 36 &&
+    results.cloudClearance.intersections === 0 &&
+    results.cloudClearance.worstGap > 0.2,
   greenTerrainReliefStrengthened:
     results.terrain.greenStd >= 0.038 && results.terrain.greenReliefMax >= 0.1,
   desertDuneReliefStrengthened:
