@@ -18,6 +18,7 @@ export function createCharacterNavigation({
   startDirection,
   initialFaceHint,
   isReducedMotion,
+  riverAt = null,
   compact = false,
   referenceTreeSize = 0.46,
 }) {
@@ -27,8 +28,18 @@ export function createCharacterNavigation({
   const CHARACTER_HEIGHT = 0.31;
   const FLAG_HEIGHT = 0.235;
   const FOOT_CLEARANCE = 0.008;
-  const WALK_ANGULAR_SPEED = 0.18; // rad/s，沿球面弧长匀速
+  const WALK_ANGULAR_SPEED = 0.198; // rad/s = 0.18 * 1.1，沿球面弧长匀速
   const STOP_ANGLE = 0.075; // 在距目标红旗约半个身位处停下，避免与旗杆重叠
+  // 过河小跳：河岸外侧起跳 / 落地，跨过河面时抬离地表，小跳高度约人物身高的 37%。
+  const RIVER_BANK_MARGIN = 0.009; // 距水边再留一点干地才算「进河」
+  const RIVER_BANK_STANDOFF = 0.012; // 起跳点 / 落地点退到岸边干地
+  const RIVER_JUMP_MIN_LENGTH = 0.07; // 最短跳跃弧长（rad）
+  const RIVER_JUMP_MERGE_GAP = 0.05;
+  const JUMP_HEIGHT = 0.105;
+  const JUMP_AIR_IN_START = 0.07;
+  const JUMP_AIR_IN_END = 0.16;
+  const JUMP_AIR_OUT_START = 0.84;
+  const JUMP_AIR_OUT_END = 0.93;
   const DASH_STEP = 0.055;
   const DASH_LENGTH = 0.064;
   const DASH_WIDTH = 0.026;
@@ -150,6 +161,9 @@ export function createCharacterNavigation({
     footprintLastStep: -1,
     footprintsActive: 0,
     footprintMinFade: 0,
+    activeJump: null,
+    jumpCount: 0,
+    jumpLift: 0,
   };
   tangentFrom(state.dir, initialFaceHint, state.face);
   characterQuaternion(state.dir, state.face, characterPivot.quaternion);
@@ -449,7 +463,7 @@ export function createCharacterNavigation({
     state.dashVisibleCount = 0;
   }
 
-  function buildDashes(start, target, axis, totalAngle) {
+  function buildDashes(start, target, axis, totalAngle, jumps = []) {
     clearDashes();
     const first = 0.045;
     const last = totalAngle - 0.04;
@@ -480,7 +494,23 @@ export function createCharacterNavigation({
       side.crossVectors(normal, forward).normalize();
       matrix.makeBasis(forward, side, normal);
       quat.setFromRotationMatrix(matrix);
-      pos.copy(dir).multiplyScalar(planetRadius + terrainHeightAt(dir) + DASH_LIFT);
+      let lift = 0;
+      let height = terrainHeightAt(dir);
+      const span = jumpAtAngle(jumps, a);
+      if (span) {
+        const u = clamp((a - span.start) / Math.max(1e-6, span.end - span.start), 0, 1);
+        const arcU = clamp(
+          (u - JUMP_AIR_IN_START) / (JUMP_AIR_OUT_END - JUMP_AIR_IN_START),
+          0,
+          1,
+        );
+        lift = 4 * arcU * (1 - arcU) * JUMP_HEIGHT * 0.9;
+        height = span.startHeight + (span.endHeight - span.startHeight) * u;
+      } else if (riverAt) {
+        const river = riverAt(dir);
+        if (river.angle < river.halfWidth + RIVER_BANK_MARGIN) continue;
+      }
+      pos.copy(dir).multiplyScalar(planetRadius + height + DASH_LIFT + lift);
       matrix.compose(pos, quat, scale);
       dashMesh.setMatrixAt(used, matrix);
       angles.push(a);
@@ -537,6 +567,8 @@ export function createCharacterNavigation({
     state.walk = null;
     state.routeStartDir = null;
     state.arrived = false;
+    state.activeJump = null;
+    state.jumpLift = 0;
     state.dashVisibleCount = 0;
     ringMesh.visible = false;
     flagPivot.visible = false;
@@ -549,6 +581,8 @@ export function createCharacterNavigation({
     clearDashes();
     clearFootprints();
     state.mode = 'idle';
+    state.activeJump = null;
+    state.jumpLift = 0;
     state.arrived = true;
     state.arrival = { elapsed: 0, duration: ARRIVAL_FEEDBACK_TIME };
     state.arrivalCount += 1;
@@ -563,6 +597,8 @@ export function createCharacterNavigation({
     state.routeStartDir = null;
     state.arrival = null;
     state.mode = 'idle';
+    state.activeJump = null;
+    state.jumpLift = 0;
     state.arrived = true;
     state.dashVisibleCount = 0;
     ringMesh.visible = false;
@@ -676,8 +712,11 @@ export function createCharacterNavigation({
   }
 
   /**
-   * 原始 GLB 没有骨骼 / 动画。用顶点权重让两侧手臂在行走时反向前后摆动：
-   * 只影响身体两侧、肩膀到手腕之间的顶点，肩部与躯干连接处权重平滑过渡。
+   * 原始 GLB 没有骨骼 / 动画。用顶点权重在着色器里做两段式腿部步态：
+   * - 髋关节（hip）：绕骨盆前后摆腿，左右腿反相；
+   * - 膝关节（knee）：小腿在摆动腿向前时弯膝抬脚，蹬地时基本伸直；
+   * - 手臂：与同侧腿反相摆动；过河小跳时双膝收起迈腿、手臂前摆。
+   * 所有旋转都绕原始模型空间的 X 轴（模型本地向上为 -Z、向前为 +Y）。
    */
   function installArmSwing(object) {
     const geometry = object.geometry;
@@ -701,7 +740,7 @@ export function createCharacterNavigation({
       const wideAllow = 1 - smoothstep(0.015, 0.035, nh);
       const xCap = 1 - smoothstep(0.024, 0.036, nx);
       const legWeight =
-        (1 - smoothstep(0.095, 0.12, nh)) *
+        (1 - smoothstep(0.082, 0.108, nh)) *
         (wideAllow + (1 - wideAllow) * xCap) *
         smoothstep(0.004, 0.018, nx) *
         (1 - Math.abs(side[i]));
@@ -713,53 +752,83 @@ export function createCharacterNavigation({
     metrics.legWeightedVertices += legCount;
     geometry.setAttribute('armSide', new THREE.BufferAttribute(side, 1));
     geometry.setAttribute('legSide', new THREE.BufferAttribute(legSide, 1));
-    const uniform = { value: 0 };
-    boyArmUniforms.push(uniform);
+    const uniforms = {
+      uGaitPhase: { value: 0 },
+      uGaitBlend: { value: 0 },
+      uJumpPose: { value: 0 },
+      uCrouch: { value: 0 },
+      uArmJump: { value: 0 },
+    };
+    boyArmUniforms.push(uniforms);
     const materials = Array.isArray(object.material) ? object.material : [object.material];
     for (const material of materials) {
       if (!material) continue;
       const previous = material.onBeforeCompile;
       material.onBeforeCompile = (shader, renderer) => {
         if (previous) previous(shader, renderer);
-        shader.uniforms.uWalkArm = uniform;
+        Object.assign(shader.uniforms, uniforms);
         shader.vertexShader = shader.vertexShader
           .replace(
             '#include <common>',
-            '#include <common>\nattribute float armSide;\nattribute float legSide;\nuniform float uWalkArm;',
+            [
+              '#include <common>',
+              'attribute float armSide;',
+              'attribute float legSide;',
+              'uniform float uGaitPhase;',
+              'uniform float uGaitBlend;',
+              'uniform float uJumpPose;',
+              'uniform float uCrouch;',
+              'uniform float uArmJump;',
+            ].join('\n'),
           )
           .replace(
             '#include <begin_vertex>',
             [
               '#include <begin_vertex>',
-              'float swingAngle = uWalkArm * armSide;',
-              'float swingC = cos(swingAngle);',
-              'float swingS = sin(swingAngle);',
-              'float armDepth = position.y;',
-              'float armHeight = position.z + 0.78;',
-              'transformed.y = armDepth * swingC - armHeight * swingS;',
-              'transformed.z = -0.78 + armDepth * swingS + armHeight * swingC;',
+              'if (abs(armSide) > 0.0001) {',
+              '  float armSwing = sin(uGaitPhase) * 0.32 * uGaitBlend * (1.0 - uJumpPose);',
+              '  float swingAngle = armSwing * armSide + uArmJump * clamp(abs(armSide), 0.0, 1.0);',
+              '  float swingC = cos(swingAngle);',
+              '  float swingS = sin(swingAngle);',
+              '  float armDepth = position.y;',
+              '  float armHeight = position.z + 0.78;',
+              '  transformed.y = armDepth * swingC - armHeight * swingS;',
+              '  transformed.z = -0.78 + armDepth * swingS + armHeight * swingC;',
+              '}',
               'if (abs(legSide) > 0.0001) {',
-              '  float hipAngle = -uWalkArm * legSide;',
-              '  float kneeWeight = 1.0 - smoothstep(0.24, 0.36, -position.z);',
-              '  float kneeAngle = kneeWeight * max(uWalkArm * sign(legSide), 0.0) * 1.15;',
-              '  float kneeC = cos(kneeAngle);',
-              '  float kneeS = sin(kneeAngle);',
-              '  float kneeZ = 0.32;',
+              '  float sideSign = sign(legSide);',
+              '  float legW = clamp(abs(legSide), 0.0, 1.0);',
+              '  float phaseS = sin(uGaitPhase);',
+              '  float phaseC = cos(uGaitPhase);',
+              // 步行：右腿在 sin>0 时向前（负角度为向前），膝盖在摆动腿向前经过身体下方时弯起。
+              '  float hipWalk = -sideSign * phaseS * 0.36 * uGaitBlend;',
+              '  float swingDrive = max(0.0, phaseC * sideSign);',
+              '  float kneeWalk = uGaitBlend * (0.07 + 0.82 * swingDrive);',
+              // 小跳：前腿屈髋抬起、小腿收起；后腿向后蹬伸、膝盖微屈。
+              '  float hipJump = sideSign > 0.0 ? -0.62 : 0.34;',
+              '  float kneeJump = sideSign > 0.0 ? 1.02 : 0.58;',
+              '  float hipAngle = mix(hipWalk, hipJump, uJumpPose) - 0.24 * uCrouch;',
+              '  float kneeAngle = mix(kneeWalk, kneeJump, uJumpPose) + 0.58 * uCrouch;',
+              // 膝关节：膝下小腿权重 1，向上在膝关节附近平滑过渡到 0。
+              '  float kneeWeight = 1.0 - smoothstep(0.21, 0.36, -position.z);',
+              '  float kneeC = cos(kneeAngle * kneeWeight);',
+              '  float kneeS = sin(kneeAngle * kneeWeight);',
+              '  float kneeZ = 0.30;',
               '  vec3 p = position;',
               '  p.y = position.y * kneeC - (position.z + kneeZ) * kneeS;',
               '  p.z = -kneeZ + position.y * kneeS + (position.z + kneeZ) * kneeC;',
-              '  float hipZ = 0.6;',
-              '  float hipC = cos(hipAngle);',
-              '  float hipS = sin(hipAngle);',
+              '  float hipZ = 0.54;',
+              '  float hipC = cos(hipAngle * legW);',
+              '  float hipS = sin(hipAngle * legW);',
               '  vec3 leg = p;',
               '  leg.y = p.y * hipC - (p.z + hipZ) * hipS;',
               '  leg.z = -hipZ + p.y * hipS + (p.z + hipZ) * hipC;',
-              '  transformed = mix(transformed, leg, clamp(abs(legSide), 0.0, 1.0));',
+              '  transformed = mix(transformed, leg, legW);',
               '}',
             ].join('\n'),
           );
       };
-      material.customProgramCacheKey = () => 'boy-gait-v2';
+      material.customProgramCacheKey = () => 'boy-gait-v3';
       material.needsUpdate = true;
     }
   }
@@ -895,16 +964,90 @@ export function createCharacterNavigation({
     return setDestination(_localPoint.normalize());
   }
 
+  const _jumpDir = new THREE.Vector3();
+
+  /** 路线（大圆弧）上与水边相交的区间，扩展成河岸外侧起跳 / 落地的跳跃段。 */
+  function findRiverJumpSpans(startDir, axis, maxAngle) {
+    if (!riverAt || !axis || maxAngle <= 0.02) return [];
+    const stepAngle = 0.0035;
+    const raw = [];
+    let insideStart = null;
+    let a = 0;
+    while (a <= maxAngle + 1e-6) {
+      const sampleA = Math.min(a, maxAngle);
+      _jumpDir.copy(startDir).applyAxisAngle(axis, sampleA).normalize();
+      const river = riverAt(_jumpDir);
+      const inside = river.angle < river.halfWidth + RIVER_BANK_MARGIN;
+      if (inside && insideStart === null) insideStart = sampleA;
+      if (!inside && insideStart !== null) {
+        raw.push({ start: insideStart, end: sampleA });
+        insideStart = null;
+      }
+      if (sampleA >= maxAngle - 1e-6) break;
+      a += stepAngle;
+    }
+    if (insideStart !== null) raw.push({ start: insideStart, end: maxAngle });
+
+    const upperLimit = maxAngle - 0.003;
+    const spans = raw
+      .map(({ start, end }) => {
+        let s = Math.max(0.006, start - RIVER_BANK_STANDOFF);
+        let e = Math.min(upperLimit, end + RIVER_BANK_STANDOFF);
+        if (e - s < RIVER_JUMP_MIN_LENGTH) {
+          const mid = (s + e) * 0.5;
+          s = Math.max(0.005, mid - RIVER_JUMP_MIN_LENGTH * 0.5);
+          e = Math.min(upperLimit, mid + RIVER_JUMP_MIN_LENGTH * 0.5);
+          if (e - s < RIVER_JUMP_MIN_LENGTH) {
+            if (s <= 0.005 + 1e-6) e = Math.min(upperLimit, s + RIVER_JUMP_MIN_LENGTH);
+            else s = Math.max(0.005, e - RIVER_JUMP_MIN_LENGTH);
+          }
+        }
+        return { start: s, end: e };
+      })
+      .filter((span) => span.end - span.start > 0.012);
+
+    spans.sort((left, right) => left.start - right.start);
+    const merged = [];
+    for (const span of spans) {
+      const last = merged[merged.length - 1];
+      if (last && span.start - last.end < RIVER_JUMP_MERGE_GAP) {
+        last.end = Math.max(last.end, span.end);
+      } else {
+        merged.push({ start: span.start, end: span.end });
+      }
+    }
+    for (const span of merged) {
+      _jumpDir.copy(startDir).applyAxisAngle(axis, span.start).normalize();
+      span.startHeight = terrainHeightAt(_jumpDir);
+      span.startDir = _jumpDir.clone();
+      _jumpDir.copy(startDir).applyAxisAngle(axis, span.end).normalize();
+      span.endHeight = terrainHeightAt(_jumpDir);
+      span.endDir = _jumpDir.clone();
+    }
+    return merged;
+  }
+
+  function jumpAtAngle(jumps, angle) {
+    if (!jumps || jumps.length === 0) return null;
+    for (let i = 0; i < jumps.length; i += 1) {
+      if (angle >= jumps[i].start && angle <= jumps[i].end) return jumps[i];
+    }
+    return null;
+  }
+
   function setDestination(direction) {
     if (state.arrival) return false;
+    // 跳跃腾空途中不接受改道，避免从河面正上方开始规划路线。
+    if (state.mode === 'walking' && state.activeJump) return false;
     const target = direction.clone().normalize();
-    const total = angleBetween(state.dir, target);
+    let total = angleBetween(state.dir, target);
     clearDashes();
     clearFootprints();
-    state.targetDir = target;
     state.routeStartDir = state.dir.clone();
     state.routeVersion += 1;
     state.arrived = false;
+    state.activeJump = null;
+    state.jumpLift = 0;
 
     let axis = null;
     if (total > 1e-6) {
@@ -912,7 +1055,39 @@ export function createCharacterNavigation({
       if (axis.lengthSq() < 1e-10) axis = null;
       else axis.normalize();
     }
+
+    // 点在河里 / 水边时，把目标收到最近一侧的干燥河岸，避免「走进河里」。
+    if (riverAt && axis) {
+      let a = total;
+      let pulled = false;
+      for (; a >= 0; a -= 0.003) {
+        _jumpDir.copy(state.dir).applyAxisAngle(axis, a).normalize();
+        const river = riverAt(_jumpDir);
+        if (river.angle >= river.halfWidth + RIVER_BANK_MARGIN) {
+          target.copy(_jumpDir);
+          total = a;
+          pulled = true;
+          break;
+        }
+      }
+      if (pulled && total <= 1e-6) total = 0;
+    }
+
+    let jumps = [];
+    let endAngle = 0;
     const immediate = total <= STOP_ANGLE || !axis;
+    if (!immediate) {
+      jumps = findRiverJumpSpans(state.dir, axis, total - 0.002);
+      endAngle = Math.max(0, total - STOP_ANGLE);
+      // 目标在对岸很近处时，正常停车点会落进河里：改为落在对岸再停。
+      if (jumps.length > 0) {
+        const blocking = jumps.find((span) => endAngle < span.end);
+        if (blocking) endAngle = Math.min(total, blocking.end + 0.006);
+      }
+      endAngle = Math.min(endAngle, total);
+    }
+
+    state.targetDir = target;
     if (immediate) {
       state.walk = null;
       state.mode = 'idle';
@@ -921,14 +1096,16 @@ export function createCharacterNavigation({
         startDir: state.dir.clone(),
         axis,
         total,
+        endAngle,
         angle: 0,
+        jumpSpans: jumps,
       };
       state.mode = 'walking';
       state.footprintLastStep = Math.floor(state.walkPhase / Math.PI);
     }
     positionRing();
     if (state.walk) {
-      buildDashes(state.dir, target, axis, total);
+      buildDashes(state.dir, target, axis, total, jumps);
       state.footprintLastStep = Math.floor(state.walkPhase / Math.PI);
     }
     flagPivot.visible = true;
@@ -957,14 +1134,16 @@ export function createCharacterNavigation({
   /* 每帧更新                                                         */
   /* ---------------------------------------------------------------- */
 
+  const SHADOW_BASE_SCALE = CHARACTER_HEIGHT * 0.7;
+
   function update(dt, time) {
     const reduced = isReducedMotion ? isReducedMotion() : false;
     if (state.mode === 'walking' && state.walk) {
       const walk = state.walk;
       const step = WALK_ANGULAR_SPEED * (reduced ? 0.65 : 1) * dt;
-      walk.angle = Math.min(walk.angle + step, walk.total - STOP_ANGLE);
+      walk.angle = Math.min(walk.angle + step, walk.endAngle);
       state.dir.copy(walk.startDir).applyAxisAngle(walk.axis, walk.angle).normalize();
-      if (walk.total - walk.angle <= STOP_ANGLE + 1e-6) {
+      if (walk.angle >= walk.endAngle - 1e-6) {
         beginArrival();
       }
     }
@@ -980,10 +1159,53 @@ export function createCharacterNavigation({
     }
     updateFacing();
 
-    state.lastHeight = terrainHeightAt(state.dir);
+    // 当前是否处于某段过河跳跃区间（沿路线角度判断）。
+    let activeJump = null;
+    if (state.mode === 'walking' && state.walk) {
+      const span = jumpAtAngle(state.walk.jumpSpans, state.walk.angle);
+      if (span) {
+        if (!state.activeJump || state.activeJump.span !== span) state.jumpCount += 1;
+        activeJump = {
+          span,
+          u: clamp(
+            (state.walk.angle - span.start) / Math.max(1e-6, span.end - span.start),
+            0,
+            1,
+          ),
+        };
+      }
+    }
+    state.activeJump = activeJump;
+
+    let jumpLift = 0;
+    let jumpAir = 0;
+    let jumpCrouch = 0;
+    if (activeJump) {
+      const u = activeJump.u;
+      const span = activeJump.span;
+      const arcU = clamp(
+        (u - JUMP_AIR_IN_START) / (JUMP_AIR_OUT_END - JUMP_AIR_IN_START),
+        0,
+        1,
+      );
+      jumpLift = 4 * arcU * (1 - arcU) * JUMP_HEIGHT;
+      jumpAir =
+        smoothstep(JUMP_AIR_IN_START, JUMP_AIR_IN_END, u) *
+        (1 - smoothstep(JUMP_AIR_OUT_START, JUMP_AIR_OUT_END, u));
+      jumpCrouch = Math.max(
+        1 - smoothstep(0, 0.13, u),
+        smoothstep(0.85, 1, u) * 0.9,
+      );
+      // 腾空时用两岸高度线性过渡，避免跟着河道下切「掉进河里」。
+      state.lastHeight = span.startHeight + (span.endHeight - span.startHeight) * u;
+    } else {
+      state.lastHeight = terrainHeightAt(state.dir);
+    }
+    state.jumpLift = jumpLift;
+
     characterPivot.position
       .copy(state.dir)
-      .multiplyScalar(planetRadius + state.lastHeight + FOOT_CLEARANCE);
+      .multiplyScalar(planetRadius + state.lastHeight + FOOT_CLEARANCE + jumpLift);
 
     if (characterQuaternion(state.dir, state.face, _pivotQuat)) {
       characterPivot.quaternion.slerp(_pivotQuat, 1 - Math.exp(-dt * 9));
@@ -992,25 +1214,48 @@ export function createCharacterNavigation({
     const moving = state.mode === 'walking';
     state.walkBlend += ((moving ? 1 : 0) - state.walkBlend) * (1 - Math.exp(-dt * 10));
     if (moving) {
-      state.walkPhase += dt * (reduced ? 6.3 : 10.5);
+      // 速度 +10% 的同时步频也 +10%，步幅不变、节奏更轻快。
+      state.walkPhase += dt * (reduced ? 6.9 : 11.55);
       const stepIndex = Math.floor(state.walkPhase / Math.PI);
       if (stepIndex !== state.footprintLastStep) {
         state.footprintLastStep = stepIndex;
-        spawnFootprint(stepIndex % 2 === 0 ? 1 : -1);
+        if (!activeJump) spawnFootprint(stepIndex % 2 === 0 ? 1 : -1);
       }
       updateDashVisibility();
     }
     const bob = reduced ? 0.25 : 1;
+    const sinPhase = Math.sin(state.walkPhase);
+    const cosPhase = Math.cos(state.walkPhase);
+    // 步行时：双腿并拢经过身体下方时身体最高，前后跨开时略低。
+    const groundBob =
+      (0.002 + 0.004 * cosPhase * cosPhase) * state.walkBlend * bob * (1 - jumpAir);
     const hop = state.arrival ? Math.sin(arrivalProgress * Math.PI) : 0;
-    characterAnim.position.y =
-      Math.abs(Math.sin(state.walkPhase)) * 0.008 * state.walkBlend * bob + hop * 0.045;
+    characterAnim.position.y = groundBob - jumpCrouch * 0.03 + hop * 0.045;
     characterAnim.rotation.z =
-      Math.sin(state.walkPhase) * 0.045 * state.walkBlend * bob;
+      sinPhase * 0.04 * state.walkBlend * bob * (1 - jumpAir);
     characterAnim.rotation.x =
-      Math.sin(state.walkPhase * 2) * 0.012 * state.walkBlend * bob - hop * 0.035;
-    characterShadow.material.opacity = 0.92 - Math.sin(state.walkPhase) ** 2 * 0.08;
-    const armSwing = Math.sin(state.walkPhase) * 0.25 * state.walkBlend * bob;
-    for (const uniform of boyArmUniforms) uniform.value = armSwing;
+      Math.sin(state.walkPhase * 2) * 0.012 * state.walkBlend * bob * (1 - jumpAir) +
+      jumpAir * 0.14 +
+      jumpCrouch * 0.045 -
+      hop * 0.035;
+
+    // 脚下软阴影留在真实地面上：角色腾空时阴影下移并缩小、变淡。
+    characterShadow.position.y = 0.003 - jumpLift;
+    characterShadow.scale.setScalar(SHADOW_BASE_SCALE * (1 - 0.28 * jumpAir));
+    characterShadow.material.opacity =
+      (0.92 - sinPhase * sinPhase * 0.08) * (1 - 0.32 * jumpAir);
+
+    const gaitBlend = state.walkBlend * bob;
+    const jumpPose = jumpAir * (reduced ? 0.75 : 1);
+    const crouchPose = jumpCrouch * (reduced ? 0.65 : 1);
+    const armJump = (-0.78 * jumpAir + 0.36 * jumpCrouch * (1 - jumpAir)) * bob;
+    for (const uniforms of boyArmUniforms) {
+      uniforms.uGaitPhase.value = state.walkPhase;
+      uniforms.uGaitBlend.value = gaitBlend;
+      uniforms.uJumpPose.value = jumpPose;
+      uniforms.uCrouch.value = crouchPose;
+      uniforms.uArmJump.value = armJump;
+    }
     updateFootprints(dt);
 
     if (state.targetDir) {
@@ -1093,7 +1338,21 @@ export function createCharacterNavigation({
       targetDir: state.targetDir ? state.targetDir.toArray() : null,
       angleToTarget: state.targetDir ? angleBetween(state.dir, state.targetDir) : null,
       totalAngle: state.walk ? state.walk.total : null,
+      walkEndAngle: state.walk ? state.walk.endAngle : null,
       walkedAngle: state.walk ? state.walk.angle : null,
+      walkAngularSpeed: WALK_ANGULAR_SPEED,
+      jumpSpans: state.walk
+        ? state.walk.jumpSpans.map((span) => ({
+            start: span.start,
+            end: span.end,
+            startHeight: span.startHeight,
+            endHeight: span.endHeight,
+          }))
+        : [],
+      jumping: Boolean(state.activeJump),
+      jumpProgress: state.activeJump ? state.activeJump.u : 0,
+      jumpLift: state.jumpLift,
+      jumpCount: state.jumpCount,
       routeVersion: state.routeVersion,
       routeStartDir: state.routeStartDir ? state.routeStartDir.toArray() : null,
       dashCount: state.dashCount,

@@ -2857,6 +2857,7 @@ const characterNavigation = createCharacterNavigation({
     .normalize(),
   initialFaceHint: VIEW_FRONT,
   isReducedMotion: () => reduceMotion,
+  riverAt: (direction) => nearestRiver(riverField, direction.x, direction.y, direction.z),
   compact,
   referenceTreeSize: TREE_SIZE,
 });
