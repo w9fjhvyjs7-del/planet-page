@@ -39,6 +39,12 @@ python3 -m http.server 4173 --bind 127.0.0.1
 
 ![沙漠沙纹、沙砾与草地花丛近景](./preview/decor.png)
 
+## 最新调整（星球飞鸟群 + 背景音乐）
+
+- **飞鸟群**：`src/main.js` 里用 3 个对象池槽位实现 `bird-flock-0..2`，每群 6–9 只深蓝黑剪影小鸟（锥形身体 + 两片后掠翼，`ShapeGeometry` 翅膀随 `sin` 相位扇动，整群带轻微上下起伏与 Z 向倾角）。鸟群随机在星球前方（`z ≈ +4.8..7.2`）或后方（`z ≈ -5.0..-8.4`）横穿画面，按当前相机距离与 FOV 计算屏外起点 / 终点，保持松散 V 字队形；开局约 1.5 秒出现第一群，之后每 5.5–11 秒随机生成，最多同时 2 群；镜头聚焦建筑（相机距离 ≤ 8.5）时暂停生成新群，避免遮挡建筑特写。`window.__planetDebug.getBirdFlocksState()` / `spawnBirdFlock({ behind, direction, progress, y, duration })` 可查看与强制生成。
+- **背景音乐**：新增 `src/bgm.js` 与 `音频/minecraft-calm-1.m4a`（汽水音乐分享页提供的《Minecraft Calm 1- Main Theme》60 秒试听片段，AAC / 44.1kHz / 立体声，循环播放）。右上角玻璃圆形按钮 `#bgm-toggle` 带喇叭开 / 关双 SVG 图标（`is-playing` / `is-muted`）与播放时的呼吸光圈，点击可自由开关，带 1.4 秒淡入 / 0.55 秒淡出；页面加载时先尝试自动播放，若被浏览器自动播放策略拦截，首次点击 / 触摸页面任意位置（按钮除外）会自动开始播放。状态同步 `aria-pressed`、`aria-label`、`title`；`window.__planetDebug.getBgmState()` / `toggleBgm()` / `setBgmEnabled(bool)` 可调试。
+- **验证**：无头 Edge 实测：控制台 0 报错；音频请求 HTTP 200、`duration = 60`、`readyState = 4`；按钮点击后 `state` 由 `waiting → playing → muted → playing`，`currentTime` 随播放推进、`volume` 淡入至 0.5；重新加载后点击页面空白处也能解锁播放；强制生成前 / 后方两群截图确认深色剪影、V 队形与大小接近参考图；390×844 与 360×780 下季节栏与右上角按钮不重叠、按钮不溢出。
+
 ## 最新调整（景点图文详情 + 四季变化）
 
 - **详情页图文**：新增 `src/landmark-content.js`，把《甘肃景点介绍.docx》的 13 节正文按地标映射到 14 个地标条目（3 处防沙田字格共用同一段文字；「红色小旗」不是地标，未放入详情）；桌面 12 张景点图片复制到 `图片/景点/` 并改为相对路径，换电脑或部署后仍可显示。面板顶部配图、标题与简介可滚动阅读；`landmark-detail.js` 原占位逻辑保留，缺图 / 缺文时自动回退。
@@ -272,9 +278,12 @@ python3 -m http.server 4173 --bind 127.0.0.1
 | --- | --- |
 | [`index.html`](./index.html) | 全屏画布入口与无障碍描述 |
 | [`styles.css`](./styles.css) | 画布容器、纯色加载底色与触控规则 |
-| [`src/main.js`](./src/main.js) | 天空球、星空、分层云、荒漠着色、黄河、植被、自由旋转与视差交互 |
+| [`src/main.js`](./src/main.js) | 天空球、星空、分层云、荒漠着色、黄河、植被、四季、飞鸟群、自由旋转与视差交互 |
 | [`src/landmarks.js`](./src/landmarks.js) | 地标配置表、异步 GLB 加载、Box3 归一化 / 落位 / 朝向、合并简化、共享几何 cloneOf、占位兜底与射线拾取 `pick()` |
 | [`src/landmark-detail.js`](./src/landmark-detail.js) | 点击地标后的射线拾取、相机平滑聚焦正面与侧边详情面板开合 |
+| [`src/landmark-content.js`](./src/landmark-content.js) | 14 个地标的图文详情配置（由《甘肃景点介绍.docx》整理，图片走 `图片/景点/` 相对路径） |
+| [`src/bgm.js`](./src/bgm.js) | 背景音乐控制器：自动播放尝试、手势解锁、淡入淡出、循环与喇叭按钮状态 |
+| [`音频/`](./音频) | 背景音乐《Minecraft Calm 1- Main Theme》试听片段 `minecraft-calm-1.m4a` |
 | [`src/terrain.js`](./src/terrain.js) | 噪声、地形高度、闭合黄河与单块 30% 荒漠场 |
 | [`src/character.js`](./src/character.js) | 小人 / 红旗 GLB 加载、球面导航、虚线、光圈与程序化行走 |
 | [`模型/`](./模型) | 小人、红旗 GLB 与 12 个地标建筑 GLB（含白塔山、崆峒山道观、庆阳环州故城） |

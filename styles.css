@@ -187,6 +187,133 @@ noscript {
 }
 
 /* ================================================================== */
+/* 背景音乐开关：右上角喇叭圆钮（播放时显示声波与轻呼吸圈）                 */
+/* ================================================================== */
+
+.bgm-toggle {
+  position: fixed;
+  z-index: 5;
+  top: max(14px, env(safe-area-inset-top, 14px));
+  right: clamp(12px, 2vw, 22px);
+  width: 44px;
+  height: 44px;
+  display: grid;
+  place-items: center;
+  padding: 0;
+  border-radius: 50%;
+  border: 1px solid rgba(255, 255, 255, 0.92);
+  background: rgba(255, 255, 255, 0.76);
+  box-shadow:
+    0 10px 30px rgba(24, 64, 78, 0.14),
+    0 1px 4px rgba(24, 64, 78, 0.08);
+  -webkit-backdrop-filter: blur(12px);
+  backdrop-filter: blur(12px);
+  color: #2c5661;
+  cursor: pointer;
+  transition:
+    background-color 180ms ease,
+    color 180ms ease,
+    transform 180ms ease,
+    box-shadow 180ms ease;
+}
+
+.bgm-toggle:hover {
+  background: rgba(255, 255, 255, 0.94);
+  transform: translateY(-1px);
+}
+
+.bgm-toggle:active {
+  transform: scale(0.94);
+}
+
+.bgm-toggle:focus-visible {
+  outline: 2px solid #2e879f;
+  outline-offset: 2px;
+}
+
+.bgm-toggle__icon {
+  grid-area: 1 / 1;
+  width: 23px;
+  height: 23px;
+  display: block;
+}
+
+.bgm-toggle__icon--on {
+  display: none;
+}
+
+.bgm-toggle.is-playing {
+  color: #1f6f83;
+  background: rgba(255, 255, 255, 0.9);
+}
+
+.bgm-toggle.is-playing .bgm-toggle__icon--on {
+  display: block;
+}
+
+.bgm-toggle.is-playing .bgm-toggle__icon--off {
+  display: none;
+}
+
+.bgm-toggle.is-muted {
+  color: #5d7982;
+}
+
+.bgm-toggle.is-playing::after {
+  content: "";
+  position: absolute;
+  inset: -4px;
+  border-radius: 50%;
+  border: 1.5px solid rgba(78, 167, 185, 0.5);
+  pointer-events: none;
+  animation: bgm-pulse 2.4s ease-out infinite;
+}
+
+@keyframes bgm-pulse {
+  0% {
+    transform: scale(0.88);
+    opacity: 0.7;
+  }
+  70% {
+    transform: scale(1.14);
+    opacity: 0;
+  }
+  100% {
+    transform: scale(1.14);
+    opacity: 0;
+  }
+}
+
+@media (max-width: 360px) {
+  .season-bar {
+    gap: 3px;
+    padding: 4px;
+  }
+
+  .season-chip {
+    min-width: 30px;
+    padding: 0 6px;
+  }
+
+  .bgm-toggle {
+    right: 10px;
+    width: 40px;
+    height: 40px;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .bgm-toggle {
+    transition: none;
+  }
+
+  .bgm-toggle.is-playing::after {
+    animation: none;
+    opacity: 0;
+  }
+}
+
+/* ================================================================== */
 /* 地标详情面板：点击建筑后从右侧滑入，窄屏改为底部抽屉                   */
 /* ================================================================== */
 

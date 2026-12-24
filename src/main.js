@@ -16,6 +16,7 @@ import {
 import { createCharacterNavigation } from './character.js';
 import { createLandmarks, getLandmarkClearZones } from './landmarks.js';
 import { createLandmarkDetail } from './landmark-detail.js';
+import { createBgm } from './bgm.js';
 
 /* ================================================================== */
 /* 基础设置                                                             */
@@ -27,6 +28,13 @@ const initialHeight = Math.max(1, window.innerHeight);
 const compact =
   window.matchMedia('(pointer: coarse)').matches || Math.min(initialWidth, initialHeight) < 640;
 const reduceMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+
+// 背景音乐：默认尝试播放，被浏览器自动播放策略拦截时，首次操作页面会自动开始。
+const bgm = createBgm({
+  audioEl: document.getElementById('bgm-audio'),
+  buttonEl: document.getElementById('bgm-toggle'),
+  volume: 0.5,
+});
 
 /**
  * 可直接调整的交互与氛围参数。
@@ -4431,6 +4439,224 @@ function monitorPerformance(dt) {
 }
 
 /* ================================================================== */
+/* 飞鸟群：时不时有一小群深色剪影从星球前方或后方飞过                     */
+/* ================================================================== */
+
+const BIRD_FLOCK_SLOTS = 3;
+const BIRD_MAX_COUNT = 9;
+const birdMaterial = new THREE.MeshBasicMaterial({
+  color: 0x1c2430,
+  side: THREE.DoubleSide,
+  fog: false,
+});
+
+function createBirdWingGeometry() {
+  const shape = new THREE.Shape();
+  shape.moveTo(0, 0.02);
+  shape.quadraticCurveTo(0.32, 0.035, 0.98, 0.3);
+  shape.quadraticCurveTo(0.64, 0.31, 0.42, 0.22);
+  shape.quadraticCurveTo(0.18, 0.14, 0, 0.14);
+  shape.lineTo(0, 0.02);
+  return new THREE.ShapeGeometry(shape, 6);
+}
+
+const birdWingGeometry = createBirdWingGeometry();
+const birdBodyGeometry = new THREE.ConeGeometry(0.095, 0.44, 4, 1);
+const birdFlocks = [];
+let birdNextSpawnAt = 1.5;
+let birdTotalSpawned = 0;
+
+function createBirdObject() {
+  const group = new THREE.Group();
+  const rightWing = new THREE.Mesh(birdWingGeometry, birdMaterial);
+  const leftWing = new THREE.Mesh(birdWingGeometry, birdMaterial);
+  leftWing.scale.x = -1;
+  const body = new THREE.Mesh(birdBodyGeometry, birdMaterial);
+  body.rotation.z = -Math.PI / 2;
+  group.add(rightWing, leftWing, body);
+  return { group, leftWing, rightWing, body };
+}
+
+for (let i = 0; i < BIRD_FLOCK_SLOTS; i += 1) {
+  const group = new THREE.Group();
+  group.name = `bird-flock-${i}`;
+  group.visible = false;
+  scene.add(group);
+  const birds = [];
+  for (let j = 0; j < BIRD_MAX_COUNT; j += 1) {
+    const bird = createBirdObject();
+    bird.group.visible = false;
+    group.add(bird.group);
+    birds.push(bird);
+  }
+  birdFlocks.push({
+    group,
+    birds,
+    active: false,
+    behind: true,
+    direction: 1,
+    startX: 0,
+    endX: 0,
+    baseY: 0,
+    baseZ: 0,
+    elapsed: 0,
+    duration: 12,
+    bobAmp: 0.2,
+    bobPhase: 0,
+    bobFreq: 0.5,
+    swayZ: 0.2,
+    tilt: 0,
+  });
+}
+
+function spawnBirdFlock(options = {}) {
+  let slot = birdFlocks.find((flock) => !flock.active);
+  if (!slot && options.force) slot = birdFlocks[0];
+  if (!slot) return null;
+  if (slot.active) {
+    slot.active = false;
+    slot.group.visible = false;
+  }
+
+  const behind =
+    options.behind !== undefined ? Boolean(options.behind) : Math.random() < 0.56;
+  const direction =
+    options.direction !== undefined
+      ? options.direction < 0
+        ? -1
+        : 1
+      : Math.random() < 0.5
+        ? 1
+        : -1;
+  const cameraZ = Math.max(6, camera.position.z);
+  const planeZ = behind ? -(5.0 + Math.random() * 3.4) : 4.8 + Math.random() * 2.4;
+  const distance = Math.max(6, cameraZ - planeZ);
+  const tanHalfFov = Math.tan(THREE.MathUtils.degToRad(CAMERA_FOV * 0.5));
+  const halfHeight = tanHalfFov * distance;
+  const aspect = camera.aspect || viewportWidth / Math.max(1, viewportHeight);
+  const halfWidth = halfHeight * aspect;
+
+  const depthScale = behind ? 1.55 : 0.9;
+  const count = behind
+    ? 7 + Math.floor(Math.random() * 3)
+    : 6 + Math.floor(Math.random() * 3);
+  const spacingX = behind ? 0.2 + Math.random() * 0.07 : 0.105 + Math.random() * 0.045;
+  const spacingY = behind ? 0.105 + Math.random() * 0.05 : 0.062 + Math.random() * 0.03;
+  const baseScale = (0.084 + Math.random() * 0.018) * depthScale;
+  const flapBaseSpeed = 5.2 + Math.random() * 1.7;
+  const tiltBase = (Math.random() - 0.5) * 0.08;
+
+  for (let i = 0; i < BIRD_MAX_COUNT; i += 1) {
+    const bird = slot.birds[i];
+    const visible = i < count;
+    bird.group.visible = visible;
+    if (!visible) continue;
+    const rank = Math.ceil(i / 2);
+    const side = i === 0 ? 0 : i % 2 === 1 ? 1 : -1;
+    const jitterX = (Math.random() - 0.5) * spacingX * 0.5;
+    const jitterY = (Math.random() - 0.5) * spacingY * 0.55;
+    bird.group.position.set(
+      -rank * spacingX * 0.9 + jitterX,
+      side * rank * spacingY * 0.62 + jitterY,
+      (Math.random() - 0.5) * 0.2 + (behind ? rank * 0.045 : 0),
+    );
+    const scale = baseScale * (0.86 + Math.random() * 0.28) * (i === 0 ? 1.08 : 1);
+    bird.group.scale.setScalar(scale);
+    bird.baseTilt = (Math.random() - 0.5) * 0.24;
+    bird.group.rotation.set(
+      (Math.random() - 0.5) * 0.2,
+      (Math.random() - 0.5) * 0.35,
+      bird.baseTilt,
+    );
+    bird.phase = Math.random() * TAU;
+    bird.flapSpeed = flapBaseSpeed * (0.88 + Math.random() * 0.24);
+    bird.flapAmp = 0.4 + Math.random() * 0.12;
+    bird.wingBase = 0.26 + Math.random() * 0.08;
+  }
+
+  const maxRank = count > 1 ? Math.ceil((count - 1) / 2) : 0;
+  const flockHalfWidth = maxRank * spacingX * 0.9 + baseScale * 1.2;
+  const startX = -direction * (halfWidth + flockHalfWidth + 0.8);
+  const endX = -startX;
+  const altitude =
+    options.y !== undefined
+      ? Number(options.y)
+      : (Math.random() * 0.86 - 0.38) * halfHeight;
+  const duration =
+    options.duration !== undefined
+      ? Number(options.duration)
+      : behind
+        ? 13 + Math.random() * 5
+        : 10.5 + Math.random() * 4.5;
+
+  slot.active = true;
+  slot.behind = behind;
+  slot.direction = direction;
+  slot.startX = startX;
+  slot.endX = endX;
+  slot.baseY = altitude;
+  slot.baseZ = planeZ;
+  slot.elapsed =
+    options.progress !== undefined
+      ? clamp(Number(options.progress), 0, 0.98) * duration
+      : 0;
+  slot.duration = duration;
+  slot.bobAmp = halfHeight * (0.025 + Math.random() * 0.03);
+  slot.bobPhase = Math.random() * TAU;
+  slot.bobFreq = 0.42 + Math.random() * 0.25;
+  slot.swayZ = 0.14 + Math.random() * 0.2;
+  slot.tilt = tiltBase;
+  slot.group.position.set(startX, altitude, planeZ);
+  slot.group.scale.set(direction, 1, 1);
+  slot.group.rotation.set(0, 0, 0);
+  slot.group.visible = true;
+  birdTotalSpawned += 1;
+  return slot;
+}
+
+function updateBirdFlocks(dt, time) {
+  let activeCount = 0;
+  for (const slot of birdFlocks) {
+    if (!slot.active) continue;
+    activeCount += 1;
+    slot.elapsed += dt;
+    const k = slot.elapsed / slot.duration;
+    if (k >= 1) {
+      slot.active = false;
+      slot.group.visible = false;
+      continue;
+    }
+    const x = slot.startX + (slot.endX - slot.startX) * k;
+    const y = slot.baseY + Math.sin(slot.elapsed * slot.bobFreq + slot.bobPhase) * slot.bobAmp;
+    const z = slot.baseZ + Math.sin(slot.elapsed * 0.31 + slot.bobPhase * 1.7) * slot.swayZ;
+    slot.group.position.set(x, y, z);
+    slot.group.rotation.z =
+      slot.tilt + Math.sin(slot.elapsed * 0.4 + slot.bobPhase) * 0.035;
+    for (const bird of slot.birds) {
+      if (!bird.group.visible) continue;
+      const flap =
+        bird.wingBase + Math.sin(slot.elapsed * bird.flapSpeed + bird.phase) * bird.flapAmp;
+      bird.rightWing.rotation.z = flap;
+      bird.leftWing.rotation.z = -flap;
+      bird.group.rotation.z =
+        bird.baseTilt +
+        Math.sin(slot.elapsed * bird.flapSpeed * 0.5 + bird.phase) * 0.1;
+    }
+  }
+
+  // 建筑近景时相机离球面很近，不生成新鸟群；回到总览后再继续。
+  const inOverview = camera.position.length() > 8.5;
+  if (time >= birdNextSpawnAt) {
+    if (activeCount < 2 && inOverview) {
+      spawnBirdFlock();
+      birdNextSpawnAt = time + 5.5 + Math.random() * 5.5;
+    } else if (!inOverview) {
+      birdNextSpawnAt = time + 2.0;
+    }
+  }
+}
+
+/* ================================================================== */
 /* 四季系统：春 / 夏 / 秋 / 冬，2.4s 平滑过渡、自动轮播与分季节视觉         */
 /* ================================================================== */
 
@@ -5239,6 +5465,7 @@ function frame(now) {
 
   updateClouds(dt, elapsedTime);
   updateSurfaceClouds(elapsedTime);
+  updateBirdFlocks(dt, elapsedTime);
   characterNavigation.update(dt, elapsedTime);
   const windDirectionAngle =
     TUNING.windDirection + elapsedTime * TUNING.windDirectionSpeed;
@@ -5538,6 +5765,45 @@ const debug = {
     seasonState.autoTimer = 0;
     syncSeasonUI();
     return seasonState.auto;
+  },
+  getBirdFlocksState() {
+    return {
+      totalSpawned: birdTotalSpawned,
+      nextSpawnAt: birdNextSpawnAt,
+      active: birdFlocks
+        .filter((flock) => flock.active)
+        .map((flock) => ({
+          behind: flock.behind,
+          direction: flock.direction,
+          progress: Number((flock.elapsed / flock.duration).toFixed(3)),
+          visibleBirds: flock.birds.filter((bird) => bird.group.visible).length,
+          position: flock.group.position.toArray().map((v) => Number(v.toFixed(2))),
+          z: Number(flock.baseZ.toFixed(2)),
+        })),
+    };
+  },
+  spawnBirdFlock(options = {}) {
+    const slot = spawnBirdFlock({ ...options, force: true });
+    if (!slot) return null;
+    updateBirdFlocks(0, elapsedTime);
+    return {
+      behind: slot.behind,
+      direction: slot.direction,
+      z: slot.baseZ,
+      startX: slot.startX,
+      endX: slot.endX,
+      baseY: slot.baseY,
+    };
+  },
+  getBgmState() {
+    return bgm ? bgm.getState() : null;
+  },
+  toggleBgm() {
+    return bgm ? bgm.toggle() : null;
+  },
+  setBgmEnabled(enabled) {
+    if (!bgm) return null;
+    return enabled ? bgm.enable() : bgm.disable();
   },
   getHiddenTreeCount() {
     return hiddenTrees.size;

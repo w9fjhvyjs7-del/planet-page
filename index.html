@@ -37,6 +37,42 @@
           自动
         </button>
       </div>
+      <button
+        type="button"
+        class="bgm-toggle is-muted"
+        id="bgm-toggle"
+        data-bgm-toggle
+        aria-pressed="false"
+        aria-label="开启背景音乐"
+        title="开启背景音乐"
+      >
+        <svg class="bgm-toggle__icon bgm-toggle__icon--on" viewBox="0 0 24 24" aria-hidden="true" focusable="false">
+          <path
+            d="M4 9.4h3.1L12 5.8v12.4l-4.9-3.6H4a.8.8 0 0 1-.8-.8v-3.6c0-.44.36-.8.8-.8z"
+            fill="currentColor"
+          />
+          <path
+            d="M15.1 8.7a4.8 4.8 0 0 1 0 6.6M17.7 6.2a8.4 8.4 0 0 1 0 11.6"
+            fill="none"
+            stroke="currentColor"
+            stroke-width="1.7"
+            stroke-linecap="round"
+          />
+        </svg>
+        <svg class="bgm-toggle__icon bgm-toggle__icon--off" viewBox="0 0 24 24" aria-hidden="true" focusable="false">
+          <path
+            d="M4 9.4h3.1L12 5.8v12.4l-4.9-3.6H4a.8.8 0 0 1-.8-.8v-3.6c0-.44.36-.8.8-.8z"
+            fill="currentColor"
+          />
+          <path
+            d="M4.4 4.4 19.6 19.6"
+            fill="none"
+            stroke="currentColor"
+            stroke-width="1.8"
+            stroke-linecap="round"
+          />
+        </svg>
+      </button>
       <aside
         class="landmark-panel"
         id="landmark-panel"
@@ -67,6 +103,7 @@
       </aside>
       <noscript>需要启用 JavaScript 才能显示 3D 自然星球。</noscript>
     </main>
+    <audio id="bgm-audio" src="./音频/minecraft-calm-1.m4a" loop preload="auto"></audio>
     <script type="module" src="./src/main.js"></script>
   </body>
 </html>
