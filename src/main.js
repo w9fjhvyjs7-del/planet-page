@@ -96,6 +96,15 @@ const MIN_ZOOM = TUNING.minZoom;
 const MAX_ZOOM = TUNING.maxZoom;
 const TREE_SIZE = 0.46;
 
+// 初始镜头基准向量（世界 -> 星球本地），供云层、人物起点与石砖小径选位共用。
+const VIEW_FRONT = new THREE.Vector3(-0.9, -0.06, 0.431).normalize();
+const VIEW_RIGHT = new THREE.Vector3(0.394, -0.531, 0.75).normalize();
+const VIEW_UP = new THREE.Vector3(0.184, 0.845, 0.502).normalize();
+const CHARACTER_START_DIRECTION = VIEW_FRONT.clone()
+  .addScaledVector(VIEW_RIGHT, -0.26)
+  .addScaledVector(VIEW_UP, 0.95)
+  .normalize();
+
 const UP = new THREE.Vector3(0, 1, 0);
 const X_AXIS = new THREE.Vector3(1, 0, 0);
 const Y_AXIS = new THREE.Vector3(0, 1, 0);
@@ -1335,6 +1344,578 @@ function inLandmarkDecorZone(x, y, z) {
   return false;
 }
 
+/* ------------------------------------------------------------------ */
+/* 草地石砖小径：少量点缀，不铺满星球                                    */
+/* ------------------------------------------------------------------ */
+
+const stonePathRng = createRng(0x570ae12);
+const STONE_PATH_ROW_DEPTH = 0.052; // 每排砖沿路径占用的长度（星球本地单位）
+const STONE_PATH_GAP = 0.0055; // 砖缝宽度，透出下面深色垫层
+const STONE_PATH_BRICK_HEIGHT = 0.0085;
+const STONE_PATH_BASE_LIFT = 0.0022;
+
+const _pathTmpA = new THREE.Vector3();
+const _pathTmpB = new THREE.Vector3();
+const _pathTmpC = new THREE.Vector3();
+const _pathTmpD = new THREE.Vector3();
+
+function terrainNormalAtDirection(dir, out = new THREE.Vector3()) {
+  const helper = Math.abs(dir.y) < 0.92 ? UP : X_AXIS;
+  _pathTmpA.crossVectors(dir, helper).normalize();
+  _pathTmpB.crossVectors(dir, _pathTmpA).normalize();
+  const eps = 0.006;
+  const h0 = terrainHeightAt(dir);
+  const h1 = terrainHeightAt(_pathTmpC.copy(dir).addScaledVector(_pathTmpA, eps).normalize());
+  const h2 = terrainHeightAt(_pathTmpD.copy(dir).addScaledVector(_pathTmpB, eps).normalize());
+  const scale = 1 / (eps * (PLANET_RADIUS + h0));
+  out.copy(dir)
+    .addScaledVector(_pathTmpA, -(h1 - h0) * scale)
+    .addScaledVector(_pathTmpB, -(h2 - h0) * scale)
+    .normalize();
+  return out;
+}
+
+function makeStonePathCenterline(startDir, startForward, length, bend, phase) {
+  const step = 0.014;
+  const count = Math.max(4, Math.ceil(length / step));
+  const ds = length / count;
+  const dsAngle = ds / PLANET_RADIUS;
+  const points = [];
+  const dir = startDir.clone().normalize();
+  const forward = startForward.clone();
+  forward.addScaledVector(dir, -forward.dot(dir)).normalize();
+  const axis = new THREE.Vector3();
+  for (let i = 0; i <= count; i += 1) {
+    points.push({ dir: dir.clone(), forward: forward.clone() });
+    if (i === count) break;
+    const t = i / count;
+    axis.crossVectors(dir, forward).normalize();
+    dir.applyAxisAngle(axis, dsAngle).normalize();
+    forward.applyAxisAngle(axis, dsAngle);
+    // 缓和的 S 形弯曲：每前进一段弧长，航向缓慢偏转。
+    const turn = (bend * Math.sin(t * Math.PI * 1.32 + phase) + bend * 0.16) * dsAngle;
+    forward.applyAxisAngle(dir, turn);
+    forward.addScaledVector(dir, -forward.dot(dir)).normalize();
+  }
+  return { points, step: length / count, length };
+}
+
+function stonePathPoseAt(centerline, s) {
+  const raw = clamp(s / centerline.step, 0, centerline.points.length - 1);
+  const i0 = Math.floor(raw);
+  const i1 = Math.min(centerline.points.length - 1, i0 + 1);
+  const k = raw - i0;
+  const a = centerline.points[i0];
+  const b = centerline.points[i1];
+  const dir = a.dir.clone().lerp(b.dir, k).normalize();
+  const forward = a.forward.clone().lerp(b.forward, k);
+  forward.addScaledVector(dir, -forward.dot(dir)).normalize();
+  return { dir, forward };
+}
+
+function isStonePathGrassSpot(dir, width) {
+  const halfAngle = (width * 0.5) / PLANET_RADIUS;
+  const river = nearestRiver(riverField, dir.x, dir.y, dir.z);
+  if (river.angle < river.halfWidth + halfAngle + 0.05) return false;
+  if (inLandmarkDecorZone(dir.x, dir.y, dir.z)) return false;
+  // 不压到人物出生点。
+  if (dir.dot(CHARACTER_START_DIRECTION) > Math.cos(0.155)) return false;
+  const dryness = desertMask(desertField, dir.x, dir.y, dir.z, 0.05);
+  if (dryness > 0.14) return false;
+  return true;
+}
+
+function planStonePaths() {
+  // 三条短短的弯曲石砖路，只做草地上的点景；长度 / 宽度都是星球本地单位。
+  const specs = [
+    { length: 0.86, width: 0.185, bend: 2.2, phase: 0.35 },
+    { length: 0.68, width: 0.165, bend: -2.4, phase: 2.2 },
+    { length: 0.92, width: 0.18, bend: 2.0, phase: 4.1 },
+  ];
+  const paths = [];
+  for (let index = 0; index < specs.length; index += 1) {
+    const spec = specs[index];
+    let best = null;
+    let bestScore = -Infinity;
+    for (let attempt = 0; attempt < 900; attempt += 1) {
+      const startDir = randomUnitDirection(stonePathRng);
+      if (startDir.dot(VIEW_FRONT) < -0.02) continue;
+      if (!isStonePathGrassSpot(startDir, spec.width)) continue;
+      const helper = Math.abs(startDir.y) < 0.92 ? UP : X_AXIS;
+      const tangentA = new THREE.Vector3().crossVectors(startDir, helper).normalize();
+      const tangentB = new THREE.Vector3().crossVectors(startDir, tangentA).normalize();
+      const heading = stonePathRng() * TAU;
+      const forward = tangentA
+        .clone()
+        .multiplyScalar(Math.cos(heading))
+        .addScaledVector(tangentB, Math.sin(heading))
+        .normalize();
+      const phase = spec.phase + stonePathRng() * 0.5;
+      const centerline = makeStonePathCenterline(
+        startDir,
+        forward,
+        spec.length,
+        spec.bend,
+        phase,
+      );
+      let ok = true;
+      for (let k = 0; k <= 6 && ok; k += 1) {
+        const pose = stonePathPoseAt(centerline, (spec.length * k) / 6);
+        if (!isStonePathGrassSpot(pose.dir, spec.width)) {
+          ok = false;
+          break;
+        }
+        if (k > 0 && k < 6) {
+          for (const side of [-1, 1]) {
+            const edgeDir = pose.dir
+              .clone()
+              .applyAxisAngle(pose.forward, (side * spec.width * 0.45) / PLANET_RADIUS)
+              .normalize();
+            if (!isStonePathGrassSpot(edgeDir, spec.width)) {
+              ok = false;
+              break;
+            }
+          }
+        }
+      }
+      if (!ok) continue;
+      let tooClose = false;
+      for (const other of paths) {
+        for (let i = 0; i < other.corridor.length && !tooClose; i += 2) {
+          const sample = other.corridor[i];
+          for (let k = 0; k <= 6; k += 2) {
+            const pose = stonePathPoseAt(centerline, (spec.length * k) / 6);
+            if (pose.dir.dot(sample) > Math.cos(0.34)) {
+              tooClose = true;
+              break;
+            }
+          }
+        }
+        if (tooClose) break;
+      }
+      if (tooClose) continue;
+      const mid = stonePathPoseAt(centerline, spec.length * 0.5);
+      const frontness = mid.dir.dot(VIEW_FRONT);
+      if (frontness < 0.08) continue;
+      const score = frontness + startDir.dot(VIEW_FRONT) * 0.12 + stonePathRng() * 0.26;
+      if (score > bestScore) {
+        bestScore = score;
+        best = { centerline, phase, startDir: startDir.clone() };
+      }
+    }
+    if (!best) {
+      console.warn('石砖小径选位失败：草地空位不足');
+      continue;
+    }
+    const corridor = [];
+    const corridorStep = 0.024;
+    for (let sd = 0; sd <= spec.length + 1e-4; sd += corridorStep) {
+      corridor.push(stonePathPoseAt(best.centerline, Math.min(spec.length, sd)).dir.clone());
+    }
+    const last = stonePathPoseAt(best.centerline, spec.length);
+    paths.push({
+      index: paths.length,
+      length: spec.length,
+      width: spec.width,
+      halfAngle: (spec.width * 0.5) / PLANET_RADIUS,
+      bend: spec.bend,
+      phase: best.phase,
+      centerline: best.centerline,
+      corridor,
+      startDir: best.startDir,
+      midDir: stonePathPoseAt(best.centerline, spec.length * 0.5).dir,
+      endDir: last.dir,
+    });
+  }
+  return paths;
+}
+
+const stonePaths = planStonePaths();
+
+function inStonePathCorridor(x, y, z, extraAngle = 0) {
+  for (let p = 0; p < stonePaths.length; p += 1) {
+    const path = stonePaths[p];
+    const cosLimit = Math.cos(path.halfAngle + extraAngle);
+    for (let i = 0; i < path.corridor.length; i += 1) {
+      const dir = path.corridor[i];
+      if (dir.x * x + dir.y * y + dir.z * z > cosLimit) return true;
+    }
+  }
+  return false;
+}
+
+/* ---- 石砖、垫层、路边碎石与落叶 ---- */
+
+const stonePathBrickItems = [];
+const stonePathEdgeItems = [];
+const stonePathLeafItems = [];
+const STONE_PATH_BRICKS = [];
+const STONE_PATH_ROW_COUNTS = new Map();
+
+function createStoneBrickGeometry() {
+  // 低面数倒角砖：底部略宽、顶部收窄，像参考图里手工铺的浅色石砖。
+  const positions = [];
+  const pushQuad = (a, b, c, d) => {
+    positions.push(...a, ...b, ...c, ...a, ...c, ...d);
+  };
+  const bottom = 0.5;
+  const shoulder = 0.5;
+  const top = 0.43;
+  const yShoulder = 0.72;
+  // 侧面（底 -> 肩 -> 顶斜边）
+  const corners = [
+    [-1, -1],
+    [1, -1],
+    [1, 1],
+    [-1, 1],
+  ];
+  for (let i = 0; i < 4; i += 1) {
+    const [ax, az] = corners[i];
+    const [bx, bz] = corners[(i + 1) % 4];
+    const p0a = [ax * bottom, 0, az * bottom];
+    const p0b = [bx * bottom, 0, bz * bottom];
+    const p1a = [ax * shoulder, yShoulder, az * shoulder];
+    const p1b = [bx * shoulder, yShoulder, bz * shoulder];
+    const p2a = [ax * top, 1, az * top];
+    const p2b = [bx * top, 1, bz * top];
+    // 绕序保证外法线朝外（XZ 平面逆时针顺序在俯视下朝上，侧面需反向）
+    pushQuad(p0b, p0a, p1a, p1b);
+    pushQuad(p1b, p1a, p2a, p2b);
+  }
+  // 顶面
+  pushQuad(
+    [-top, 1, top],
+    [top, 1, top],
+    [top, 1, -top],
+    [-top, 1, -top],
+  );
+  const geometry = new THREE.BufferGeometry();
+  geometry.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
+  geometry.computeVertexNormals();
+  return geometry;
+}
+
+function createFallenLeafGeometry() {
+  const positions = new Float32Array([
+    0, 0.03, 1.0,
+    0.62, 0.08, 0,
+    0, 0.01, -0.95,
+    0, 0.03, 1.0,
+    0, 0.01, -0.95,
+    -0.62, 0.08, 0,
+  ]);
+  const geometry = new THREE.BufferGeometry();
+  geometry.setAttribute('position', new THREE.BufferAttribute(positions, 3));
+  geometry.computeVertexNormals();
+  return geometry;
+}
+
+const stonePathBrickPalette = [
+  '#f5e6c8',
+  '#efdcb8',
+  '#e9d4ae',
+  '#f7ead0',
+  '#ecd8b3',
+  '#e5cda4',
+  '#f2e0bd',
+].map((hex) => new THREE.Color(hex));
+const stonePathBaseColor = new THREE.Color('#b8956a');
+const stonePathEdgePalette = ['#e9e1d4', '#d9d0c3', '#f2eadf', '#cfc7b9'].map((hex) =>
+  new THREE.Color(hex),
+);
+const stonePathLeafPalette = ['#c65a37', '#d68633', '#b9472c', '#e0a23e'].map((hex) =>
+  new THREE.Color(hex),
+);
+
+function buildStonePathMeshes() {
+  if (!stonePaths.length) return;
+  // 1) 垫层：一条贴合地形的深色土/砖缝带，砖块之间与缺砖处露出暖棕色。
+  const basePositions = [];
+  const baseColors = [];
+  const baseIndices = [];
+  for (const path of stonePaths) {
+    const rows = path.centerline.points.length;
+    const baseHalf = path.width * 0.41;
+    const startVertex = basePositions.length / 3;
+    for (let i = 0; i < rows; i += 1) {
+      const point = path.centerline.points[i];
+      const along = path.centerline.step * i;
+      const wobble = 1 + 0.04 * Math.sin(along * 7.4 + path.phase * 2.1);
+      const halfWidth = baseHalf * wobble;
+      for (let col = 0; col < 3; col += 1) {
+        const lateral = (col / 2 - 0.5) * 2 * halfWidth;
+        const angle = lateral / PLANET_RADIUS;
+        // 沿横向基向量（normal × forward）在球面上偏移。
+        const side = _pathTmpA.crossVectors(point.dir, point.forward).normalize();
+        const dir = point.dir
+          .clone()
+          .multiplyScalar(Math.cos(Math.abs(angle)))
+          .addScaledVector(side, Math.sign(angle) * Math.sin(Math.abs(angle)))
+          .normalize();
+        const height = terrainHeightAt(dir);
+        basePositions.push(
+          dir.x * (PLANET_RADIUS + height + STONE_PATH_BASE_LIFT),
+          dir.y * (PLANET_RADIUS + height + STONE_PATH_BASE_LIFT),
+          dir.z * (PLANET_RADIUS + height + STONE_PATH_BASE_LIFT),
+        );
+        const shade = 0.9 + 0.16 * stonePathRng() + 0.04 * Math.sin(along * 9.3 + col);
+        baseColors.push(
+          stonePathBaseColor.r * shade,
+          stonePathBaseColor.g * shade,
+          stonePathBaseColor.b * shade,
+        );
+      }
+    }
+    for (let i = 0; i < rows - 1; i += 1) {
+      for (let col = 0; col < 2; col += 1) {
+        const a = startVertex + i * 3 + col;
+        const b = a + 1;
+        const c = a + 3;
+        const d = c + 1;
+        baseIndices.push(a, c, b, b, c, d);
+      }
+    }
+  }
+  const baseGeometry = new THREE.BufferGeometry();
+  baseGeometry.setAttribute('position', new THREE.Float32BufferAttribute(basePositions, 3));
+  baseGeometry.setAttribute('color', new THREE.Float32BufferAttribute(baseColors, 3));
+  baseGeometry.setIndex(baseIndices);
+  baseGeometry.computeVertexNormals();
+  const baseMaterial = new THREE.MeshStandardMaterial({
+    color: 0xffffff,
+    vertexColors: true,
+    roughness: 0.96,
+    metalness: 0,
+    polygonOffset: true,
+    polygonOffsetFactor: -1,
+    polygonOffsetUnits: -1,
+  });
+  const baseMesh = new THREE.Mesh(baseGeometry, baseMaterial);
+  baseMesh.name = 'stone-path-base';
+  baseMesh.receiveShadow = true;
+  baseMesh.castShadow = false;
+  baseMesh.frustumCulled = false;
+  planetRoot.add(baseMesh);
+
+  // 2) 石砖：按排错缝铺设（偶排 2 块、奇排 3 块），边缘随机缺砖/收窄。
+  for (const path of stonePaths) {
+    const rows = Math.max(3, Math.floor((path.length - 0.028) / STONE_PATH_ROW_DEPTH));
+    STONE_PATH_ROW_COUNTS.set(path.index, rows);
+    const spacing = (path.length - 0.028) / rows;
+    const brickDepthBase = spacing - STONE_PATH_GAP;
+    for (let r = 0; r < rows; r += 1) {
+      const s = 0.014 + (r + 0.5) * spacing;
+      const pose = stonePathPoseAt(path.centerline, s);
+      const normal = terrainNormalAtDirection(pose.dir, new THREE.Vector3());
+      const forward = pose.forward
+        .clone()
+        .addScaledVector(normal, -pose.forward.dot(normal))
+        .normalize();
+      const across = new THREE.Vector3().crossVectors(normal, forward).normalize();
+      const edgeDist = Math.min(r, rows - 1 - r);
+      const taper = edgeDist === 0 ? 0.62 : edgeDist === 1 ? 0.86 : 0.94 + stonePathRng() * 0.08;
+      const rowWidth = path.width * taper * (0.92 + stonePathRng() * 0.1);
+      const rowShift =
+        Math.sin(r * 1.31 + path.phase * 3.1) * 0.011 + (stonePathRng() - 0.5) * 0.007;
+      const odd = r % 2 === 1;
+      const fractions = odd ? [0.27, 0.46, 0.27] : [0.5, 0.5];
+      const gapTotal = STONE_PATH_GAP * (fractions.length - 1);
+      const usable = Math.max(0.04, rowWidth - gapTotal);
+      let cursor = -rowWidth / 2;
+      for (let c = 0; c < fractions.length; c += 1) {
+        const slot = usable * fractions[c];
+        const centerOffset = cursor + slot * 0.5 + rowShift + (stonePathRng() - 0.5) * 0.005;
+        cursor += slot + STONE_PATH_GAP;
+        const outer = c === 0 || c === fractions.length - 1;
+        const missingChance = edgeDist === 0 ? 0.36 : edgeDist === 1 ? 0.16 : 0.06;
+        if (outer && rows > 4 && r > 0 && r < rows - 1 && stonePathRng() < missingChance) {
+          continue;
+        }
+        const angle = centerOffset / PLANET_RADIUS;
+        const brickDir = pose.dir
+          .clone()
+          .multiplyScalar(Math.cos(angle))
+          .addScaledVector(across, Math.sin(angle))
+          .normalize();
+        const brickNormal = terrainNormalAtDirection(brickDir, new THREE.Vector3());
+        const brickForward = forward
+          .clone()
+          .addScaledVector(brickNormal, -forward.dot(brickNormal))
+          .normalize();
+        brickForward.applyAxisAngle(brickNormal, (stonePathRng() - 0.5) * 0.09).normalize();
+        const brickAcross = new THREE.Vector3()
+          .crossVectors(brickNormal, brickForward)
+          .normalize();
+        const quat = new THREE.Quaternion().setFromRotationMatrix(
+          new THREE.Matrix4().makeBasis(brickAcross, brickNormal, brickForward),
+        );
+        const width = slot * (0.94 + stonePathRng() * 0.09);
+        const depth = brickDepthBase * (0.93 + stonePathRng() * 0.11);
+        const height = STONE_PATH_BRICK_HEIGHT * (0.85 + stonePathRng() * 0.28);
+        const ground = terrainHeightAt(brickDir);
+        const lift = STONE_PATH_BASE_LIFT + 0.002;
+        const pos = brickDir
+          .clone()
+          .multiplyScalar(PLANET_RADIUS + ground + lift + height * 0.5);
+        const matrix = new THREE.Matrix4().compose(
+          pos,
+          quat,
+          new THREE.Vector3(width, height, depth),
+        );
+        const baseColor =
+          stonePathBrickPalette[Math.floor(stonePathRng() * stonePathBrickPalette.length)];
+        const tint = baseColor.clone().multiplyScalar(0.92 + stonePathRng() * 0.14);
+        stonePathBrickItems.push({ matrix, color: tint });
+        STONE_PATH_BRICKS.push({ pathIndex: path.index, dir: brickDir, ground, height });
+      }
+    }
+
+    // 3) 路边零星浅色碎石（参考图里散在石路两侧的小白石头）。
+    let sd = 0.07 + stonePathRng() * 0.05;
+    let sideToggle = stonePathRng() < 0.5 ? -1 : 1;
+    while (sd < path.length - 0.05) {
+      const pose = stonePathPoseAt(path.centerline, sd);
+      const normal = terrainNormalAtDirection(pose.dir, _pathTmpA);
+      const forward = pose.forward
+        .clone()
+        .addScaledVector(normal, -pose.forward.dot(normal))
+        .normalize();
+      const across = new THREE.Vector3().crossVectors(normal, forward).normalize();
+      const side = sideToggle;
+      sideToggle *= -1;
+      const offset = path.width * 0.5 + 0.012 + stonePathRng() * 0.026;
+      const angle = (side * offset) / PLANET_RADIUS;
+      const edgeDir = pose.dir
+        .clone()
+        .multiplyScalar(Math.cos(Math.abs(angle)))
+        .addScaledVector(across, Math.sign(angle) * Math.sin(Math.abs(angle)))
+        .normalize();
+      if (!isStonePathGrassSpot(edgeDir, 0.06) || stonePathRng() < 0.24) {
+        sd += 0.14 + stonePathRng() * 0.12;
+        continue;
+      }
+      const size = 0.0085 + stonePathRng() * 0.0085;
+      const edgeNormal = terrainNormalAtDirection(edgeDir, new THREE.Vector3());
+      const quat = new THREE.Quaternion().setFromRotationMatrix(
+        new THREE.Matrix4().makeBasis(
+          new THREE.Vector3().crossVectors(edgeNormal, forward).normalize(),
+          edgeNormal,
+          forward,
+        ),
+      );
+      quat.multiply(new THREE.Quaternion().setFromAxisAngle(UP, stonePathRng() * TAU));
+      quat.multiply(
+        new THREE.Quaternion().setFromAxisAngle(X_AXIS, (stonePathRng() - 0.5) * 0.45),
+      );
+      const ground = terrainHeightAt(edgeDir);
+      const pos = edgeDir
+        .clone()
+        .multiplyScalar(PLANET_RADIUS + ground + size * 0.32);
+      const matrix = new THREE.Matrix4().compose(
+        pos,
+        quat,
+        new THREE.Vector3(
+          size * (1.0 + stonePathRng() * 0.45),
+          size * (0.55 + stonePathRng() * 0.35),
+          size * (0.85 + stonePathRng() * 0.4),
+        ),
+      );
+      const color =
+        stonePathEdgePalette[Math.floor(stonePathRng() * stonePathEdgePalette.length)]
+          .clone()
+          .multiplyScalar(0.92 + stonePathRng() * 0.12);
+      stonePathEdgeItems.push({ matrix, color });
+      sd += 0.16 + stonePathRng() * 0.14;
+    }
+  }
+
+  // 4) 砖面上零星几片暖色落叶，增加一点生活气息。
+  const leavesPerPath = 3;
+  for (const path of stonePaths) {
+    const candidates = STONE_PATH_BRICKS.filter((b) => b.pathIndex === path.index);
+    if (!candidates.length) continue;
+    for (let i = 0; i < leavesPerPath; i += 1) {
+      const brick = candidates[Math.floor(stonePathRng() * candidates.length)];
+      const helper = Math.abs(brick.dir.y) < 0.92 ? UP : X_AXIS;
+      const tA = new THREE.Vector3().crossVectors(brick.dir, helper).normalize();
+      const tB = new THREE.Vector3().crossVectors(brick.dir, tA).normalize();
+      const jitterA = (stonePathRng() - 0.5) * 0.022;
+      const jitterB = (stonePathRng() - 0.5) * 0.022;
+      const leafDir = brick.dir
+        .clone()
+        .addScaledVector(tA, jitterA)
+        .addScaledVector(tB, jitterB)
+        .normalize();
+      const leafNormal = terrainNormalAtDirection(leafDir, new THREE.Vector3());
+      const yaw = stonePathRng() * TAU;
+      const quat = new THREE.Quaternion().setFromUnitVectors(UP, leafNormal).multiply(
+        new THREE.Quaternion().setFromAxisAngle(UP, yaw),
+      );
+      const height = STONE_PATH_BASE_LIFT + 0.001 + brick.height + 0.0012;
+      const pos = leafDir
+        .clone()
+        .multiplyScalar(PLANET_RADIUS + terrainHeightAt(leafDir) + height);
+      const size = 0.019 + stonePathRng() * 0.01;
+      const matrix = new THREE.Matrix4().compose(
+        pos,
+        quat,
+        new THREE.Vector3(size, size, size),
+      );
+      const color =
+        stonePathLeafPalette[Math.floor(stonePathRng() * stonePathLeafPalette.length)]
+          .clone()
+          .multiplyScalar(0.9 + stonePathRng() * 0.16);
+      stonePathLeafItems.push({ matrix, color });
+    }
+  }
+
+  const brickMaterial = new THREE.MeshStandardMaterial({
+    color: 0xffffff,
+    roughness: 0.9,
+    metalness: 0,
+    flatShading: true,
+  });
+  const brickMesh = makeInstancedMesh(
+    createStoneBrickGeometry(),
+    brickMaterial,
+    stonePathBrickItems,
+    'stone-path-bricks',
+  );
+  brickMesh.castShadow = true;
+  brickMesh.receiveShadow = true;
+
+  const edgeMaterial = new THREE.MeshStandardMaterial({
+    color: 0xffffff,
+    roughness: 0.97,
+    metalness: 0,
+    flatShading: true,
+  });
+  const edgeMesh = makeInstancedMesh(
+    new THREE.DodecahedronGeometry(1, 0),
+    edgeMaterial,
+    stonePathEdgeItems,
+    'stone-path-edge-stones',
+  );
+  edgeMesh.castShadow = false;
+  edgeMesh.receiveShadow = true;
+
+  const leafMaterial = new THREE.MeshLambertMaterial({
+    color: 0xffffff,
+    side: THREE.DoubleSide,
+    fog: false,
+  });
+  const leafMesh = makeInstancedMesh(
+    createFallenLeafGeometry(),
+    leafMaterial,
+    stonePathLeafItems,
+    'stone-path-leaves',
+  );
+  leafMesh.castShadow = false;
+  leafMesh.receiveShadow = false;
+}
+
+buildStonePathMeshes();
+
 function buildTrees() {
   const targetCount = Math.round(
     TUNING.treeCount * (compact ? TUNING.compactTreeFactor : 1),
@@ -1369,6 +1950,7 @@ function buildTrees() {
     if (river.angle < river.halfWidth + 0.09) continue;
     const dryness = desertMask(desertField, dir.x, dir.y, dir.z, 0.095);
     if (inLandmarkClearZone(dir.x, dir.y, dir.z)) continue;
+    if (inStonePathCorridor(dir.x, dir.y, dir.z, 0.04)) continue;
 
     const cluster = fbm3(
       dir.x * 1.65 + 4.8,
@@ -1751,6 +2333,8 @@ while (grassItems.length < grassBladeTarget && grassAttempts < grassAttemptLimit
   if (river.angle < river.halfWidth + 0.032) continue;
   // 建筑底座和地基范围内清空草叶。
   if (inLandmarkClearZone(center.x, center.y, center.z)) continue;
+  // 石砖小径及两侧留白处不长草，避免草叶穿出砖面。
+  if (inStonePathCorridor(center.x, center.y, center.z, 0.016)) continue;
 
   const dryness = desertMask(desertField, center.x, center.y, center.z, 0.032);
   if (dryness > 0.56) continue;
@@ -1799,6 +2383,7 @@ while (grassItems.length < grassBladeTarget && grassAttempts < grassAttemptLimit
       .addScaledVector(tangentB, Math.sin(theta) * radial)
       .normalize();
     if (inLandmarkClearZone(bladeDir.x, bladeDir.y, bladeDir.z)) continue;
+    if (inStonePathCorridor(bladeDir.x, bladeDir.y, bladeDir.z, 0.016)) continue;
     const height =
       TUNING.grassBaseHeight *
       (0.58 + grassRng() * 0.85) *
@@ -1911,6 +2496,7 @@ while (flowerPetalItems.length < FLOWER_TARGET && flowerAttempts < 9000) {
   const river = nearestRiver(riverField, centerDir.x, centerDir.y, centerDir.z);
   if (river.angle < river.halfWidth + 0.04) continue;
   if (inLandmarkDecorZone(centerDir.x, centerDir.y, centerDir.z)) continue;
+  if (inStonePathCorridor(centerDir.x, centerDir.y, centerDir.z, 0.022)) continue;
   const dryness = desertMask(desertField, centerDir.x, centerDir.y, centerDir.z, 0.04);
   if (dryness > 0.16) continue;
   const patch = fbm3(
@@ -1936,6 +2522,7 @@ while (flowerPetalItems.length < FLOWER_TARGET && flowerAttempts < 9000) {
       .addScaledVector(tangentB, Math.sin(theta) * radial)
       .normalize();
     if (inLandmarkDecorZone(dir.x, dir.y, dir.z)) continue;
+    if (inStonePathCorridor(dir.x, dir.y, dir.z, 0.022)) continue;
     const rv = nearestRiver(riverField, dir.x, dir.y, dir.z);
     if (rv.angle < rv.halfWidth + 0.035) continue;
     const dry = desertMask(desertField, dir.x, dir.y, dir.z, 0.04);
@@ -2093,6 +2680,10 @@ const vegetationMetrics = {
   grassClusterMax,
   flowerCount: flowerPetalItems.length,
   pebbleCount: pebbleItems.length,
+  stonePathCount: stonePaths.length,
+  stonePathBricks: stonePathBrickItems.length,
+  stonePathEdgeStones: stonePathEdgeItems.length,
+  stonePathLeaves: stonePathLeafItems.length,
   treeCount: treeInfo.total,
   treeClusters: treeBatches.clusters.length,
   leafCards: treeBatches.leaves.length,
@@ -2661,9 +3252,6 @@ refreshCloudSpans();
 /* 贴地云层：挂在 planetRoot 下，随星球一起旋转；同时沿球面缓慢绕行          */
 /* ------------------------------------------------------------------ */
 
-const VIEW_FRONT = new THREE.Vector3(-0.9, -0.06, 0.431).normalize();
-const VIEW_RIGHT = new THREE.Vector3(0.394, -0.531, 0.75).normalize();
-const VIEW_UP = new THREE.Vector3(0.184, 0.845, 0.502).normalize();
 const SURFACE_CLOUD_COUNT = Math.max(
   1,
   Math.round(
@@ -2851,10 +3439,7 @@ const characterNavigation = createCharacterNavigation({
   canvas,
   planetRadius: PLANET_RADIUS,
   terrainHeightAt,
-  startDirection: VIEW_FRONT.clone()
-    .addScaledVector(VIEW_RIGHT, -0.26)
-    .addScaledVector(VIEW_UP, 0.95)
-    .normalize(),
+  startDirection: CHARACTER_START_DIRECTION.clone(),
   initialFaceHint: VIEW_FRONT,
   isReducedMotion: () => reduceMotion,
   riverAt: (direction) => nearestRiver(riverField, direction.x, direction.y, direction.z),
@@ -3713,6 +4298,18 @@ const debug = {
       pebbles: pebbleMesh.count,
       grassBlades: grassMesh.count,
       grassTarget: grassBladeTarget,
+      stonePaths: stonePaths.length,
+      stonePathBricks: stonePathBrickItems.length,
+      stonePathRows: stonePaths.map((p) => STONE_PATH_ROW_COUNTS.get(p.index) || 0),
+      stonePathEdgeStones: stonePathEdgeItems.length,
+      stonePathLeaves: stonePathLeafItems.length,
+      stonePathDirs: stonePaths.map((p) => ({
+        start: p.startDir.toArray(),
+        mid: p.midDir.toArray(),
+        end: p.endDir.toArray(),
+        length: p.length,
+        width: p.width,
+      })),
     };
   },
   getLandmarkFoundationCount() {
@@ -3935,6 +4532,27 @@ const debug = {
     view.yaw = view.targetYaw;
     view.pitch = view.targetPitch;
     applyViewToRigs();
+  },
+  focusStonePath(index = 0, zoomValue = 0.62) {
+    const path = stonePaths[Number(index) || 0];
+    if (!path) return false;
+    const dir = path.midDir.clone().normalize();
+    // 让路径中点正对 +Z 镜头；用 endDir 在切平面上的投影当屏幕向上方向，保持右手系。
+    const upTan = path.endDir
+      .clone()
+      .addScaledVector(dir, -path.endDir.dot(dir));
+    if (upTan.lengthSq() < 1e-5) upTan.copy(Math.abs(dir.y) < 0.92 ? UP : X_AXIS);
+    upTan.normalize();
+    const right = new THREE.Vector3().crossVectors(upTan, dir).normalize();
+    const camUp = new THREE.Vector3().crossVectors(dir, right).normalize();
+    // 局部 (right, camUp, dir) 分别对齐世界 X/Y/Z：写成基矩阵后取转置。
+    const basis = new THREE.Matrix4().makeBasis(right, camUp, dir).transpose();
+    planetRoot.quaternion.setFromRotationMatrix(basis);
+    this.setZoom(zoomValue);
+    if (zoomValue < MIN_ZOOM) camera.position.set(0, 0, baseDistance * zoomValue);
+    applyViewToRigs();
+    renderer.shadowMap.needsUpdate = true;
+    return true;
   },
   resetView() {
     view.yaw = 0;
