@@ -16,6 +16,8 @@ import { nearestRiver, desertMask } from './terrain.js';
  * - `orientation`: `river-cross`（中山桥：本地 +X 横跨，垂直河流）、
  *   `away-from-river`（黄河母亲：本地 +Z 正面朝向草地方向）或省略。
  * - `maxTriangles`: 桌面端网格简化目标；紧凑模式会再乘 compactTriangleFactor。
+ * - `cloneOf`: 复用同款已加载 / 已简化的模型几何体（只克隆节点，不重复下载或解析）。
+ *   防沙田字格沿草沙边界共 5 处落位，共享 `sand-grid` 的几何体。
  */
 export const LANDMARK_CONFIG = [
   {
@@ -24,10 +26,10 @@ export const LANDMARK_CONFIG = [
     zone: 'river',
     model: '模型/中山桥.glb',
     direction: [-0.774653, -0.563635, 0.286756],
-    scale: 0.22,
+    scale: 0.264,
     yawDeg: 0,
     orientation: 'river-cross',
-    groundOffset: -0.01, // 桥两端的岸高约 0.171 / 0.206，降 1cm 让低岸端也落到岸面
+    groundOffset: -0.01, // 放大后桥端岸高约 0.170 / 0.203，降 1cm 让低岸端也落到岸面
     maxTriangles: 16000,
     note: '圈①：跨河，桥身本地 +X 沿河道法线横架两岸',
   },
@@ -36,24 +38,25 @@ export const LANDMARK_CONFIG = [
     name: '黄河母亲',
     zone: 'river',
     model: '模型/黄河母亲.glb',
-    direction: [-0.653464, -0.73499, 0.181039],
-    scale: 0.36,
+    // 按标注图 A 圈内重新落位：靠河一侧的上方草地，正面背河。
+    direction: [-0.31077, -0.68259, 0.66143],
+    scale: 0.432,
     yawDeg: 0,
     orientation: 'away-from-river',
     maxTriangles: 14000,
-    note: '圈②：与中山桥同一条跨河走向线，本地 +Z 正面背对黄河、面向草地',
+    note: '圈②：移到标注 A 圈内，本地 +Z 正面背对黄河、面向草地',
   },
   {
     id: 'white-pagoda-hill',
     name: '白塔山',
     zone: 'river',
     model: '模型/白塔山.glb',
-    direction: [-0.879222, -0.365184, 0.305955],
-    // 该 GLB 未归一化：原始高 12.84，此倍率约得 0.263 高、0.40 宽。
-    scale: 0.0205,
+    direction: [-0.893853, -0.312834, 0.321189],
+    // 该 GLB 未归一化：原始高 12.84，此倍率约得 0.316 高、0.48 宽。
+    scale: 0.0246,
     yawDeg: 28,
     maxTriangles: 7000,
-    note: '圈③：河流另一侧的较高河岸，与中山桥隔河相望',
+    note: '圈③：河流另一侧的较高河岸，放大后略向外让开桥体',
   },
   {
     id: 'crescent-spring',
@@ -61,7 +64,7 @@ export const LANDMARK_CONFIG = [
     zone: 'desert',
     model: '模型/鸣沙山月牙泉.glb',
     direction: [-0.694, 0.338, -0.636],
-    scale: 0.36,
+    scale: 0.432,
     yawDeg: 35,
     maxTriangles: 12000,
   },
@@ -71,7 +74,7 @@ export const LANDMARK_CONFIG = [
     zone: 'desert',
     model: '模型/莫高窟.glb',
     direction: [-0.74, 0.578, -0.345],
-    scale: 0.38,
+    scale: 0.456,
     yawDeg: 18,
     maxTriangles: 12000,
   },
@@ -81,7 +84,7 @@ export const LANDMARK_CONFIG = [
     zone: 'desert',
     model: '模型/嘉峪关.glb',
     direction: [-0.4192, -0.1689, -0.892],
-    scale: 0.36,
+    scale: 0.432,
     yawDeg: -24,
     maxTriangles: 14000,
   },
@@ -91,7 +94,7 @@ export const LANDMARK_CONFIG = [
     zone: 'desert',
     model: '模型/张掖七彩丹霞.glb',
     direction: [0.4305, 0.0073, -0.9026],
-    scale: 0.4,
+    scale: 0.48,
     yawDeg: 110,
     maxTriangles: 16000,
     note: '沙漠区偏一侧（较平坦的背面盆地，旋转星球后可看到）',
@@ -101,11 +104,59 @@ export const LANDMARK_CONFIG = [
     name: '防沙田字格',
     zone: 'desert-edge',
     model: '模型/防沙田字格.glb',
-    direction: [-0.694, -0.5161, -0.502],
-    scale: 0.42,
+    direction: [0.219, -0.2066, -0.9536],
+    scale: 0.504,
     yawDeg: -16,
     maxTriangles: 12000,
-    note: '草沙交界、近沙漠一侧：desertMask≈0.71',
+    note: '草沙交界、近沙漠一侧：desertMask≈0.68；沿边界等距 5 处之一',
+  },
+  {
+    id: 'sand-grid-2',
+    name: '防沙田字格',
+    zone: 'desert-edge',
+    cloneOf: 'sand-grid',
+    model: '模型/防沙田字格.glb',
+    direction: [-0.7481, -0.5022, -0.4337],
+    scale: 0.504,
+    yawDeg: 28,
+    maxTriangles: 12000,
+    note: '草沙交界、近沙漠一侧：desertMask≈0.68；沿边界等距 5 处之二',
+  },
+  {
+    id: 'sand-grid-3',
+    name: '防沙田字格',
+    zone: 'desert-edge',
+    cloneOf: 'sand-grid',
+    model: '模型/防沙田字格.glb',
+    direction: [-0.9511, 0.2195, 0.2173],
+    scale: 0.504,
+    yawDeg: -34,
+    maxTriangles: 12000,
+    note: '草沙交界、近沙漠一侧：desertMask≈0.68；沿边界等距 5 处之三',
+  },
+  {
+    id: 'sand-grid-4',
+    name: '防沙田字格',
+    zone: 'desert-edge',
+    cloneOf: 'sand-grid',
+    model: '模型/防沙田字格.glb',
+    direction: [-0.0558, 0.9629, 0.264],
+    scale: 0.504,
+    yawDeg: 12,
+    maxTriangles: 12000,
+    note: '草沙交界、近沙漠一侧：desertMask≈0.68；沿边界等距 5 处之四',
+  },
+  {
+    id: 'sand-grid-5',
+    name: '防沙田字格',
+    zone: 'desert-edge',
+    cloneOf: 'sand-grid',
+    model: '模型/防沙田字格.glb',
+    direction: [0.4749, 0.7261, -0.4973],
+    scale: 0.504,
+    yawDeg: -28,
+    maxTriangles: 12000,
+    note: '草沙交界、近沙漠一侧：desertMask≈0.68；沿边界等距 5 处之五',
   },
   {
     id: 'gansu-museum',
@@ -113,7 +164,7 @@ export const LANDMARK_CONFIG = [
     zone: 'grass',
     model: '模型/甘肃省博物馆.glb',
     direction: [0.11674, 0.07711, 0.99016],
-    scale: 0.36,
+    scale: 0.432,
     yawDeg: -32,
     maxTriangles: 12000,
   },
@@ -122,10 +173,11 @@ export const LANDMARK_CONFIG = [
     name: '扎戛纳',
     zone: 'grass',
     model: '模型/扎戛纳.glb',
-    direction: [-0.23308, 0.8164, 0.52836],
-    scale: 0.46,
+    direction: [0.39435, 0.91602, -0.07347],
+    scale: 0.552,
     yawDeg: 24,
     maxTriangles: 14000,
+    note: '移至绿地腹地（现为可见草坡内），四周树木间距充足',
   },
 ];
 
@@ -461,6 +513,7 @@ export function createLandmarks({
   };
   const entryById = new Map();
   const neighbours = [];
+  const preparedTemplates = new Map();
 
   function makeEntry(spec, direction, object, info) {
     const height = terrainHeightAt(direction);
@@ -537,6 +590,7 @@ export function createLandmarks({
       trianglesBefore: info.trianglesBefore,
       trianglesAfter: info.trianglesAfter,
       mergeMode: info.mode,
+      cloneOf: spec.cloneOf || null,
     };
 
     if (oriented.meta.bridgeAxis) {
@@ -604,7 +658,14 @@ export function createLandmarks({
     const direction = resolveDirection(spec);
     let info;
     try {
-      if (!spec.model) {
+      if (spec.cloneOf) {
+        const template = preparedTemplates.get(spec.cloneOf);
+        if (!template) throw new Error(`cloneOf 引用的 ${spec.cloneOf} 尚未加载`);
+        info = {
+          ...template.info,
+          root: template.info.root.clone(true),
+        };
+      } else if (!spec.model) {
         if (spec.placeholder === 'white-pagoda') {
           const root = buildWhitePagodaPlaceholder();
           root.updateMatrixWorld(true);
@@ -701,6 +762,7 @@ export function createLandmarks({
     else state.fallbackCount += 1;
     state.totalTrianglesBefore += info.trianglesBefore || 0;
     state.totalTrianglesAfter += info.trianglesAfter || 0;
+    if (!spec.cloneOf) preparedTemplates.set(spec.id, { info });
   }
 
   async function loadAll() {
@@ -733,6 +795,7 @@ export function createLandmarks({
         ready: state.ready,
         loading: state.loading,
         total: state.total,
+        uniqueModelCount: new Set(state.entries.map((entry) => entry.model).filter(Boolean)).size,
         loaded: state.loaded,
         glbCount: state.glbCount,
         placeholderCount: state.placeholderCount,

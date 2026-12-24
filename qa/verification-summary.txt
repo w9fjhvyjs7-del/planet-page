@@ -44,11 +44,12 @@
     "landmarksAllLoadedFromGLB": true,
     "landmarkZonesMatchEcology": true,
     "bridgeCrossesPerpendicularToRiver": true,
-    "motherFacesGrassAndSharesBridgeLine": true,
+    "motherMovedToAnnotatedA": true,
     "whitePagodaHighlandAcrossRiver": true,
     "landmarksGroundedAndUpright": true,
     "landmarksSizedBetweenTreesAndHills": true,
     "landmarkSpacingAndTreeClearance": true,
+    "landmarkSandGridsEvenlyAlongEdge": true,
     "landmarkGeometryOptimized": true,
     "landmarkMobileBudget": true,
     "landmarkAllViewportsReady": true,
@@ -75,8 +76,8 @@
     "threshold": -0.017775515094399452
   },
   "render": {
-    "calls": 22,
-    "triangles": 501432,
+    "calls": 20,
+    "triangles": 477432,
     "pixelRatio": 1
   },
   "cloudCounts": {
@@ -276,17 +277,17 @@
   "inertia": {
     "dragAngle": 0.640059236173343,
     "releaseVelocity": {
-      "x": 0.08223001456732285,
-      "y": 0.03261513291011388
+      "x": 0.0923444809072139,
+      "y": 0.03622744062094238
     },
     "extraAfter60ms": 0,
-    "extraAfter960ms": 0.033214272835231214,
-    "extraAfter4160ms": 0.0012444233877235554,
+    "extraAfter960ms": 0.03724466708537125,
+    "extraAfter4160ms": 0.0016448449708113403,
     "finalVelocity": {
-      "x": 0.004135136654334284,
-      "y": 0.0016401314324488898
+      "x": 0.004077670796048954,
+      "y": 0.0015997011969133747
     },
-    "finalViewYaw": -0.14580887500205383
+    "finalViewYaw": -0.13762547008684772
   },
   "returnSeq": [
     {
@@ -319,23 +320,23 @@
     },
     {
       "waitMs": 1600,
-      "yaw": -0.4371,
-      "pitch": 0.1561,
-      "targetYaw": -0.3961,
-      "targetPitch": 0.1414
+      "yaw": -0.4084,
+      "pitch": 0.1459,
+      "targetYaw": -0.3693,
+      "targetPitch": 0.1319
     },
     {
       "waitMs": 2200,
-      "yaw": -0.3319,
-      "pitch": 0.1185,
-      "targetYaw": -0.2993,
-      "targetPitch": 0.1069
+      "yaw": -0.3096,
+      "pitch": 0.1106,
+      "targetYaw": -0.2791,
+      "targetPitch": 0.0997
     }
   ],
   "mobile": {
     "touchView": {
-      "yaw": -0.3885706382302933,
-      "pitch": 0.14571398933635998,
+      "yaw": -0.35661333663671163,
+      "pitch": 0.13373000123876685,
       "targetYaw": -0.4113744075829384,
       "targetPitch": 0.1542654028436019
     },

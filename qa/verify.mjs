@@ -585,6 +585,7 @@ const v1 = results.vegetationWindLater;
 const land = results.landmarks;
 const landById = Object.fromEntries(land.entries.map((entry) => [entry.id, entry]));
 const dot3 = (a, b) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
+const annotatedA = [-0.31077, -0.68259, 0.66143];
 const checks = {
   skySphereBackSide: results.renderInfo.config.skyDomeSide === 1,
   noFlatBackground: results.dom.skyDiv === false && results.dom.stageBackgroundImage === 'none' && results.dom.bodyBackgroundImage === 'none',
@@ -820,9 +821,10 @@ const checks = {
   landmarksAllLoadedFromGLB:
     land.ready === true &&
     land.loading === false &&
-    land.loaded === 10 &&
-    land.total === 10 &&
-    land.glbCount === 10 &&
+    land.loaded === 14 &&
+    land.total === 14 &&
+    land.glbCount === 14 &&
+    land.uniqueModelCount === 10 &&
     land.placeholderCount === 0 &&
     land.fallbackCount === 0 &&
     land.errors.length === 0 &&
@@ -835,9 +837,10 @@ const checks = {
     landById['zhangye-danxia'].zone === 'desert' &&
     landById['zhangye-danxia'].desertMask >= 0.75 &&
     landById['zhangye-danxia'].desertMask < 0.95 &&
-    landById['sand-grid'].zone === 'desert-edge' &&
-    landById['sand-grid'].desertMask >= 0.5 &&
-    landById['sand-grid'].desertMask <= 0.82 &&
+    land.entries.filter((entry) => entry.zone === 'desert-edge').length === 5 &&
+    land.entries
+      .filter((entry) => entry.zone === 'desert-edge')
+      .every((entry) => entry.desertMask >= 0.5 && entry.desertMask <= 0.82) &&
     ['gansu-museum', 'zhagana'].every(
       (id) => landById[id].zone === 'grass' && landById[id].desertMask < 0.05,
     ),
@@ -853,15 +856,17 @@ const checks = {
         b.groundHeight + b.groundOffset
     );
   })(),
-  motherFacesGrassAndSharesBridgeLine: (() => {
-    const b = landById['zhongshan-bridge'];
+  motherMovedToAnnotatedA: (() => {
     const m = landById['yellow-river-mother'];
-    const angle = Math.acos(Math.min(1, Math.max(-1, dot3(b.direction, m.direction))));
+    const angleToA = Math.acos(
+      Math.min(1, Math.max(-1, dot3(m.direction, annotatedA))),
+    );
     return (
+      angleToA < 0.03 &&
       m.faceAwayFromRiverDot > 0.999 &&
       m.desertMask < 0.05 &&
-      m.riverEdgeGap > 0.05 &&
-      Math.abs(dot3(m.direction, b.bridge.axis) - Math.sin(angle)) < 0.002
+      m.riverEdgeGap > 0.1 &&
+      m.nearestTreeAngle > m.footprintAngle + 0.04
     );
   })(),
   whitePagodaHighlandAcrossRiver: (() => {
@@ -886,13 +891,34 @@ const checks = {
   landmarksSizedBetweenTreesAndHills:
     land.entries.every((entry) => {
       const maxSize = Math.max(...entry.size);
-      return maxSize >= 0.33 && maxSize <= 0.55;
+      return maxSize >= 0.4 && maxSize <= 0.65;
     }),
   landmarkSpacingAndTreeClearance:
     land.minimumPairClearance > 0.01 &&
     land.minTreeClearance > 0.01 &&
     land.separations.every((pair) => pair.clearance > 0) &&
     land.entries.every((entry) => entry.treeClearance === null || entry.treeClearance > 0),
+  landmarkSandGridsEvenlyAlongEdge: (() => {
+    const grids = land.entries.filter((entry) => entry.zone === 'desert-edge');
+    if (grids.length !== 5) return false;
+    const nearest = grids.map((entry, i) =>
+      Math.min(
+        ...grids
+          .filter((_, j) => j !== i)
+          .map((other) =>
+            Math.acos(
+              Math.min(1, Math.max(-1, dot3(entry.direction, other.direction))),
+            ),
+          ),
+      ),
+    );
+    return (
+      grids.filter((entry) => entry.cloneOf === 'sand-grid').length === 4 &&
+      grids.every((entry) => entry.scale === 0.504) &&
+      Math.min(...nearest) > Math.PI * 0.3 &&
+      Math.max(...nearest) / Math.min(...nearest) < 1.25
+    );
+  })(),
   landmarkGeometryOptimized:
     land.totalTrianglesBefore > 500000 &&
     land.totalTrianglesAfter < land.totalTrianglesBefore * 0.25 &&
@@ -903,14 +929,14 @@ const checks = {
     results.renderInfo.render.calls <= 30,
   landmarkMobileBudget:
     results.mobileLandmarks.ready === true &&
-    results.mobileLandmarks.loaded === 10 &&
-    results.mobileLandmarks.glbCount === 10 &&
+    results.mobileLandmarks.loaded === 14 &&
+    results.mobileLandmarks.glbCount === 14 &&
     results.mobileLandmarks.errors.length === 0 &&
     results.mobileLandmarks.totalTrianglesAfter < land.totalTrianglesAfter * 0.8 &&
     results.mobileLandmarks.totalTrianglesAfter > land.totalTrianglesAfter * 0.5,
   landmarkAllViewportsReady:
     Object.values(results.viewports).every(
-      (viewport) => viewport.landmarkReady === true && viewport.landmarksLoaded === 10,
+      (viewport) => viewport.landmarkReady === true && viewport.landmarksLoaded === 14,
     ),
   followsOrdered: ['sky','far','mid','near'].every((k,i,arr) => i===0 || results.drag.layerRatios[k].yaw > results.drag.layerRatios[arr[i-1]].yaw),
   followsMatchParams: ['sky','far','mid','near'].every(k => Math.abs(results.drag.layerRatios[k].yaw - exp.follow[({sky:'sky',far:'farCloud',mid:'midCloud',near:'nearCloud'})[k]]) < 0.002),
