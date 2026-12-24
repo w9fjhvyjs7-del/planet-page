@@ -73,7 +73,7 @@
       "hasCustomDepth": true
     },
     "wind": {
-      "time": 0.317,
+      "time": 0.267,
       "strength": 1,
       "gustPeriod": 4.2,
       "gustFrequency": 1.496,
@@ -82,10 +82,10 @@
       "flutterPeriod": 0.52,
       "flutterFrequency": 12.083,
       "directionSpeed": 0.12,
-      "directionAngle": 0.888,
+      "directionAngle": 0.882,
       "shadowMapAutoUpdate": false,
       "shadowMapSize": 2048,
-      "shadowRefreshCount": 6
+      "shadowRefreshCount": 5
     }
   },
   "lighting": {
@@ -117,16 +117,16 @@
     "ready": true,
     "loading": false,
     "total": 14,
-    "uniqueModelCount": 10,
+    "uniqueModelCount": 12,
     "loaded": 14,
     "glbCount": 14,
     "placeholderCount": 0,
     "fallbackCount": 0,
-    "totalTrianglesBefore": 930261,
-    "totalTrianglesAfter": 177123,
+    "totalTrianglesBefore": 866495,
+    "totalTrianglesAfter": 185122,
     "errors": [],
     "minimumPairClearance": 0.028,
-    "minTreeClearance": 0.018,
+    "minTreeClearance": 0.011,
     "entries": [
       {
         "id": "zhongshan-bridge",
@@ -471,41 +471,6 @@
         "cloneOf": "sand-grid"
       },
       {
-        "id": "sand-grid-3",
-        "name": "防沙田字格",
-        "zone": "desert-edge",
-        "source": "glb",
-        "model": "模型/防沙田字格.glb",
-        "pendingModel": false,
-        "direction": [
-          -0.951104,
-          0.219501,
-          0.217301
-        ],
-        "scale": 0.504,
-        "yawDeg": -34,
-        "orientation": "normal",
-        "groundHeight": 0.0928,
-        "terrainReliefUnderFootprint": 0.0963,
-        "groundOffset": -0.004,
-        "baseGap": -0.004,
-        "desertMask": 0.68,
-        "riverEdgeGap": 0.765,
-        "nearestTreeAngle": 0.217,
-        "footprintAngle": 0.126,
-        "treeClearance": 0.051,
-        "size": [
-          0.501,
-          0.126,
-          0.504
-        ],
-        "uprightDot": 1,
-        "trianglesBefore": 75773,
-        "trianglesAfter": 11999,
-        "mergeMode": "scene",
-        "cloneOf": "sand-grid"
-      },
-      {
         "id": "sand-grid-4",
         "name": "防沙田字格",
         "zone": "desert-edge",
@@ -529,41 +494,6 @@
         "nearestTreeAngle": 0.184,
         "footprintAngle": 0.126,
         "treeClearance": 0.018,
-        "size": [
-          0.501,
-          0.126,
-          0.504
-        ],
-        "uprightDot": 1,
-        "trianglesBefore": 75773,
-        "trianglesAfter": 11999,
-        "mergeMode": "scene",
-        "cloneOf": "sand-grid"
-      },
-      {
-        "id": "sand-grid-5",
-        "name": "防沙田字格",
-        "zone": "desert-edge",
-        "source": "glb",
-        "model": "模型/防沙田字格.glb",
-        "pendingModel": false,
-        "direction": [
-          0.474886,
-          0.726079,
-          -0.497285
-        ],
-        "scale": 0.504,
-        "yawDeg": -28,
-        "orientation": "normal",
-        "groundHeight": 0.0544,
-        "terrainReliefUnderFootprint": 0.0562,
-        "groundOffset": -0.004,
-        "baseGap": -0.004,
-        "desertMask": 0.681,
-        "riverEdgeGap": 0.337,
-        "nearestTreeAngle": 0.218,
-        "footprintAngle": 0.126,
-        "treeClearance": 0.052,
         "size": [
           0.501,
           0.126,
@@ -644,6 +574,76 @@
         "trianglesAfter": 13998,
         "mergeMode": "scene",
         "cloneOf": null
+      },
+      {
+        "id": "kongtong-temple",
+        "name": "崆峒山道观",
+        "zone": "grass",
+        "source": "glb",
+        "model": "模型/崆峒山道观.glb",
+        "pendingModel": false,
+        "direction": [
+          0.917892,
+          -0.374871,
+          -0.13018
+        ],
+        "scale": 0.552,
+        "yawDeg": 18,
+        "orientation": "normal",
+        "groundHeight": 0.104,
+        "terrainReliefUnderFootprint": 0.0163,
+        "groundOffset": -0.004,
+        "baseGap": -0.004,
+        "desertMask": 0,
+        "riverEdgeGap": 0.715,
+        "nearestTreeAngle": 0.184,
+        "footprintAngle": 0.131,
+        "treeClearance": 0.013,
+        "size": [
+          0.524,
+          0.387,
+          0.524
+        ],
+        "uprightDot": 1,
+        "trianglesBefore": 44716,
+        "trianglesAfter": 15999,
+        "mergeMode": "scene",
+        "cloneOf": null
+      },
+      {
+        "id": "qingyang-old-city",
+        "name": "庆阳环州故城",
+        "zone": "grass",
+        "source": "glb",
+        "model": "模型/庆阳环州故城.glb",
+        "pendingModel": false,
+        "direction": [
+          0.07883,
+          -0.844131,
+          -0.53031
+        ],
+        "scale": 0.48,
+        "yawDeg": -24,
+        "orientation": "normal",
+        "groundHeight": 0.0793,
+        "terrainReliefUnderFootprint": 0.0352,
+        "groundOffset": -0.004,
+        "baseGap": -0.004,
+        "desertMask": 0,
+        "riverEdgeGap": 0.627,
+        "nearestTreeAngle": 0.165,
+        "footprintAngle": 0.114,
+        "treeClearance": 0.011,
+        "size": [
+          0.456,
+          0.308,
+          0.456
+        ],
+        "uprightDot": 1,
+        "trianglesBefore": 43064,
+        "trianglesAfter": 15998,
+        "mergeMode": "scene",
+        "cloneOf": null
       }
     ],
     "separations": [
@@ -664,12 +664,6 @@
         "b": "mogao-caves",
         "angle": 0.382,
         "clearance": 0.113
-      },
-      {
-        "a": "white-pagoda-hill",
-        "b": "sand-grid-3",
-        "angle": 0.552,
-        "clearance": 0.306
       },
       {
         "a": "zhongshan-bridge",
@@ -696,16 +690,22 @@
         "clearance": 0.439
       },
       {
-        "a": "mogao-caves",
-        "b": "sand-grid-3",
-        "angle": 0.714,
-        "clearance": 0.479
-      },
-      {
         "a": "zhongshan-bridge",
         "b": "sand-grid-2",
         "angle": 0.74,
         "clearance": 0.481
+      },
+      {
+        "a": "zhagana",
+        "b": "kongtong-temple",
+        "angle": 0.8,
+        "clearance": 0.531
+      },
+      {
+        "a": "sand-grid",
+        "b": "qingyang-old-city",
+        "angle": 0.799,
+        "clearance": 0.559
       },
       {
         "a": "yellow-river-mother",
@@ -720,28 +720,16 @@
         "clearance": 0.568
       },
       {
-        "a": "zhongshan-bridge",
-        "b": "sand-grid-3",
-        "angle": 0.829,
-        "clearance": 0.57
-      },
-      {
-        "a": "zhangye-danxia",
-        "b": "sand-grid-5",
-        "angle": 0.852,
-        "clearance": 0.606
-      },
-      {
         "a": "crescent-spring",
         "b": "sand-grid-2",
         "angle": 0.895,
         "clearance": 0.609
       },
       {
-        "a": "crescent-spring",
-        "b": "sand-grid-3",
-        "angle": 0.932,
-        "clearance": 0.646
+        "a": "zhagana",
+        "b": "qingyang-old-city",
+        "angle": 0.895,
+        "clearance": 0.643
       },
       {
         "a": "yellow-river-mother",
@@ -756,10 +744,16 @@
         "clearance": 0.675
       },
       {
-        "a": "sand-grid-4",
-        "b": "sand-grid-5",
-        "angle": 0.999,
-        "clearance": 0.747
+        "a": "sand-grid-2",
+        "b": "qingyang-old-city",
+        "angle": 0.934,
+        "clearance": 0.694
+      },
+      {
+        "a": "jiayuguan-pass",
+        "b": "qingyang-old-city",
+        "angle": 0.949,
+        "clearance": 0.732
       },
       {
         "a": "yellow-river-mother",
@@ -768,10 +762,10 @@
         "clearance": 0.758
       },
       {
-        "a": "sand-grid-2",
-        "b": "sand-grid-3",
-        "angle": 1.039,
-        "clearance": 0.787
+        "a": "zhangye-danxia",
+        "b": "kongtong-temple",
+        "angle": 1.036,
+        "clearance": 0.785
       },
       {
         "a": "mogao-caves",
@@ -780,22 +774,34 @@
         "clearance": 0.805
       },
       {
+        "a": "zhangye-danxia",
+        "b": "qingyang-old-city",
+        "angle": 1.04,
+        "clearance": 0.806
+      },
+      {
         "a": "mogao-caves",
         "b": "jiayuguan-pass",
         "angle": 1.024,
         "clearance": 0.812
       },
       {
-        "a": "sand-grid",
-        "b": "sand-grid-5",
-        "angle": 1.128,
-        "clearance": 0.876
+        "a": "kongtong-temple",
+        "b": "qingyang-old-city",
+        "angle": 1.095,
+        "clearance": 0.85
       },
       {
         "a": "crescent-spring",
         "b": "sand-grid",
         "angle": 1.176,
         "clearance": 0.89
+      },
+      {
+        "a": "sand-grid",
+        "b": "kongtong-temple",
+        "angle": 1.156,
+        "clearance": 0.899
       },
       {
         "a": "mogao-caves",
@@ -822,12 +828,6 @@
         "clearance": 0.975
       },
       {
-        "a": "sand-grid-3",
-        "b": "sand-grid-4",
-        "angle": 1.243,
-        "clearance": 0.991
-      },
-      {
         "a": "sand-grid-4",
         "b": "gansu-museum",
         "angle": 1.235,
@@ -841,21 +841,15 @@
       },
       {
         "a": "yellow-river-mother",
-        "b": "sand-grid-3",
-        "angle": 1.277,
-        "clearance": 1.043
-      },
-      {
-        "a": "yellow-river-mother",
         "b": "sand-grid-2",
         "angle": 1.278,
         "clearance": 1.044
       },
       {
-        "a": "crescent-spring",
-        "b": "sand-grid-5",
-        "angle": 1.337,
-        "clearance": 1.051
+        "a": "zhongshan-bridge",
+        "b": "qingyang-old-city",
+        "angle": 1.305,
+        "clearance": 1.058
       },
       {
         "a": "zhongshan-bridge",
@@ -876,16 +870,16 @@
         "clearance": 1.091
       },
       {
-        "a": "mogao-caves",
-        "b": "sand-grid-5",
-        "angle": 1.329,
-        "clearance": 1.094
-      },
-      {
         "a": "zhongshan-bridge",
         "b": "crescent-spring",
         "angle": 1.405,
         "clearance": 1.112
+      },
+      {
+        "a": "yellow-river-mother",
+        "b": "qingyang-old-city",
+        "angle": 1.368,
+        "clearance": 1.146
       },
       {
         "a": "white-pagoda-hill",
@@ -898,12 +892,6 @@
         "b": "jiayuguan-pass",
         "angle": 1.406,
         "clearance": 1.17
-      },
-      {
-        "a": "jiayuguan-pass",
-        "b": "sand-grid-3",
-        "angle": 1.402,
-        "clearance": 1.173
       },
       {
         "a": "zhongshan-bridge",
@@ -924,18 +912,6 @@
         "clearance": 1.206
       },
       {
-        "a": "jiayuguan-pass",
-        "b": "sand-grid-5",
-        "angle": 1.449,
-        "clearance": 1.22
-      },
-      {
-        "a": "sand-grid-3",
-        "b": "gansu-museum",
-        "angle": 1.449,
-        "clearance": 1.22
-      },
-      {
         "a": "zhangye-danxia",
         "b": "sand-grid-2",
         "angle": 1.505,
@@ -952,6 +928,18 @@
         "b": "sand-grid",
         "angle": 1.523,
         "clearance": 1.288
+      },
+      {
+        "a": "crescent-spring",
+        "b": "qingyang-old-city",
+        "angle": 1.574,
+        "clearance": 1.3
+      },
+      {
+        "a": "white-pagoda-hill",
+        "b": "qingyang-old-city",
+        "angle": 1.548,
+        "clearance": 1.314
       },
       {
         "a": "sand-grid-2",
@@ -978,10 +966,28 @@
         "clearance": 1.36
       },
       {
+        "a": "gansu-museum",
+        "b": "kongtong-temple",
+        "angle": 1.621,
+        "clearance": 1.387
+      },
+      {
+        "a": "yellow-river-mother",
+        "b": "kongtong-temple",
+        "angle": 1.687,
+        "clearance": 1.448
+      },
+      {
         "a": "white-pagoda-hill",
         "b": "sand-grid-4",
         "angle": 1.738,
         "clearance": 1.492
+      },
+      {
+        "a": "jiayuguan-pass",
+        "b": "kongtong-temple",
+        "angle": 1.778,
+        "clearance": 1.544
       },
       {
         "a": "zhangye-danxia",
@@ -1008,22 +1014,16 @@
         "clearance": 1.711
       },
       {
+        "a": "mogao-caves",
+        "b": "qingyang-old-city",
+        "angle": 1.942,
+        "clearance": 1.719
+      },
+      {
         "a": "jiayuguan-pass",
         "b": "sand-grid-4",
         "angle": 1.955,
         "clearance": 1.726
-      },
-      {
-        "a": "sand-grid-3",
-        "b": "sand-grid-5",
-        "angle": 1.983,
-        "clearance": 1.731
-      },
-      {
-        "a": "sand-grid-5",
-        "b": "gansu-museum",
-        "angle": 1.962,
-        "clearance": 1.733
       },
       {
         "a": "zhongshan-bridge",
@@ -1050,16 +1050,22 @@
         "clearance": 1.757
       },
       {
+        "a": "sand-grid-2",
+        "b": "kongtong-temple",
+        "angle": 2.029,
+        "clearance": 1.772
+      },
+      {
+        "a": "sand-grid-4",
+        "b": "kongtong-temple",
+        "angle": 2.034,
+        "clearance": 1.777
+      },
+      {
         "a": "white-pagoda-hill",
         "b": "sand-grid",
         "angle": 2.024,
         "clearance": 1.778
-      },
-      {
-        "a": "sand-grid",
-        "b": "sand-grid-3",
-        "angle": 2.05,
-        "clearance": 1.798
       },
       {
         "a": "sand-grid",
@@ -1074,22 +1080,10 @@
         "clearance": 1.821
       },
       {
-        "a": "sand-grid-2",
-        "b": "sand-grid-5",
-        "angle": 2.099,
-        "clearance": 1.847
-      },
-      {
-        "a": "sand-grid-5",
-        "b": "zhagana",
-        "angle": 2.14,
-        "clearance": 1.876
-      },
-      {
-        "a": "sand-grid-3",
-        "b": "zhagana",
-        "angle": 2.16,
-        "clearance": 1.896
+        "a": "zhongshan-bridge",
+        "b": "kongtong-temple",
+        "angle": 2.138,
+        "clearance": 1.874
       },
       {
         "a": "sand-grid-2",
@@ -1116,10 +1110,16 @@
         "clearance": 1.957
       },
       {
-        "a": "zhangye-danxia",
-        "b": "sand-grid-3",
-        "angle": 2.219,
-        "clearance": 1.973
+        "a": "gansu-museum",
+        "b": "qingyang-old-city",
+        "angle": 2.191,
+        "clearance": 1.974
+      },
+      {
+        "a": "crescent-spring",
+        "b": "kongtong-temple",
+        "angle": 2.32,
+        "clearance": 2.029
       },
       {
         "a": "crescent-spring",
@@ -1140,6 +1140,12 @@
         "clearance": 2.136
       },
       {
+        "a": "white-pagoda-hill",
+        "b": "kongtong-temple",
+        "angle": 2.411,
+        "clearance": 2.16
+      },
+      {
         "a": "yellow-river-mother",
         "b": "zhangye-danxia",
         "angle": 2.398,
@@ -1152,10 +1158,10 @@
         "clearance": 2.21
       },
       {
-        "a": "white-pagoda-hill",
-        "b": "sand-grid-5",
-        "angle": 2.517,
-        "clearance": 2.271
+        "a": "mogao-caves",
+        "b": "kongtong-temple",
+        "angle": 2.588,
+        "clearance": 2.348
       },
       {
         "a": "zhangye-danxia",
@@ -1170,12 +1176,6 @@
         "clearance": 2.473
       },
       {
-        "a": "zhongshan-bridge",
-        "b": "sand-grid-5",
-        "angle": 2.738,
-        "clearance": 2.479
-      },
-      {
         "a": "sand-grid",
         "b": "gansu-museum",
         "angle": 2.778,
@@ -1188,10 +1188,10 @@
         "clearance": 2.603
       },
       {
-        "a": "yellow-river-mother",
-        "b": "sand-grid-5",
-        "angle": 2.905,
-        "clearance": 2.671
+        "a": "sand-grid-4",
+        "b": "qingyang-old-city",
+        "angle": 2.848,
+        "clearance": 2.608
       }
     ]
   },
@@ -1424,19 +1424,15 @@
       "status": 200
     },
     {
-      "name": "landmarks.js",
-      "status": 200
-    },
-    {
       "name": "character.js",
       "status": 200
     },
     {
-      "name": "three.module.min.js",
+      "name": "landmarks.js",
       "status": 200
     },
     {
-      "name": "meshopt_simplifier.js",
+      "name": "three.module.min.js",
       "status": 200
     },
     {
@@ -1445,6 +1441,10 @@
     },
     {
       "name": "BufferGeometryUtils.js",
+      "status": 200
+    },
+    {
+      "name": "meshopt_simplifier.js",
       "status": 200
     },
     {
@@ -1501,6 +1501,14 @@
     },
     {
       "name": "%E6%89%8E%E6%88%9B%E7%BA%B3.glb",
+      "status": 200
+    },
+    {
+      "name": "%E5%B4%86%E5%B3%92%E5%B1%B1%E9%81%93%E8%A7%82.glb",
+      "status": 200
+    },
+    {
+      "name": "%E5%BA%86%E9%98%B3%E7%8E%AF%E5%B7%9E%E6%95%85%E5%9F%8E.glb",
       "status": 200
     }
   ],
@@ -1569,7 +1577,7 @@
       "hasCustomDepth": true
     },
     "wind": {
-      "time": 0.75,
+      "time": 0.7,
       "strength": 1,
       "gustPeriod": 4.2,
       "gustFrequency": 1.496,
@@ -1578,10 +1586,10 @@
       "flutterPeriod": 0.52,
       "flutterFrequency": 12.083,
       "directionSpeed": 0.12,
-      "directionAngle": 0.94,
+      "directionAngle": 0.934,
       "shadowMapAutoUpdate": false,
       "shadowMapSize": 2048,
-      "shadowRefreshCount": 14
+      "shadowRefreshCount": 13
     }
   },
   "vegetationLod": {
@@ -1643,8 +1651,8 @@
       }
     },
     "angularVelocityWhileHeld": {
-      "x": 0.09524150012187269,
-      "y": 0.037189863675782864
+      "x": 0.08296425921163583,
+      "y": 0.03287736396714896
     },
     "planetQuatDeltaFromRest": 0.640059236173343,
     "cloudLayers": {
@@ -1698,25 +1706,25 @@
     },
     {
       "waitMs": 1600,
-      "yaw": -0.4084,
-      "pitch": 0.1459,
-      "targetYaw": -0.3693,
-      "targetPitch": 0.1319
+      "yaw": -0.4371,
+      "pitch": 0.1561,
+      "targetYaw": -0.3961,
+      "targetPitch": 0.1414
     },
     {
       "waitMs": 2200,
-      "yaw": -0.3096,
-      "pitch": 0.1106,
-      "targetYaw": -0.2791,
-      "targetPitch": 0.0997
+      "yaw": -0.3319,
+      "pitch": 0.1185,
+      "targetYaw": -0.2993,
+      "targetPitch": 0.1069
     }
   ],
   "returned": {
     "view": {
-      "yaw": -0.309563603206927,
-      "pitch": 0.11055842971707523,
-      "targetYaw": -0.2790939883987127,
-      "targetPitch": 0.09967642442811162
+      "yaw": -0.3319055402183072,
+      "pitch": 0.11853769293565676,
+      "targetYaw": -0.29933058589648875,
+      "targetPitch": 0.10690378067731734
     },
     "angularVelocity": {
       "x": 0,
@@ -1726,17 +1734,17 @@
   "inertia": {
     "dragAngle": 0.640059236173343,
     "releaseVelocity": {
-      "x": 0.0935613357967155,
-      "y": 0.03666203274458359
+      "x": 0.07734207182032751,
+      "y": 0.030869440418923023
     },
     "extraAfter60ms": 0,
-    "extraAfter960ms": 0.03772958834115594,
-    "extraAfter4160ms": 0.0016662606652991206,
+    "extraAfter960ms": 0.031266732920973435,
+    "extraAfter4160ms": 0.0011714558266953188,
     "finalVelocity": {
-      "x": 0.004131403662347004,
-      "y": 0.0016188915545108714
+      "x": 0.0038893345427362174,
+      "y": 0.0015523450317592804
     },
-    "finalViewYaw": -0.13779618915886505
+    "finalViewYaw": -0.14508965556211217
   },
   "clamp": {
     "targetYaw": -0.82,
@@ -1890,29 +1898,29 @@
     }
   },
   "cloudClearance": {
-    "worstGap": 0.5259,
+    "worstGap": 0.534,
     "intersections": 0,
     "cases": 36,
     "worstCase": {
-      "zoom": 0.86,
-      "view": "yawRight",
-      "minGap": 0.5259
+      "zoom": 0.55,
+      "view": "rest",
+      "minGap": 0.534
     }
   },
   "restDrift": {
     "world": [
-      0.046,
+      0.043,
       0.036,
-      0.071,
-      0.033
+      0.073,
+      0.032
     ],
-    "surface": 0.016100280698343825
+    "surface": 0.01581725471123377
   },
   "cloudWander": {
     "far": {
       "clouds": 17,
-      "maxRangeX": 0.2197,
-      "maxRangeY": 0.091,
+      "maxRangeX": 0.2103,
+      "maxRangeY": 0.0912,
       "movedX": 17,
       "movedY": 17,
       "positive": 11,
@@ -1920,8 +1928,8 @@
     },
     "mid": {
       "clouds": 10,
-      "maxRangeX": 0.1608,
-      "maxRangeY": 0.0692,
+      "maxRangeX": 0.1687,
+      "maxRangeY": 0.0668,
       "movedX": 9,
       "movedY": 10,
       "positive": 5,
@@ -1929,11 +1937,11 @@
     },
     "near": {
       "clouds": 10,
-      "maxRangeX": 0.0684,
-      "maxRangeY": 0.0196,
+      "maxRangeX": 0.0699,
+      "maxRangeY": 0.0192,
       "movedX": 9,
       "movedY": 10,
-      "positive": 6,
+      "positive": 4,
       "negative": 4
     }
   },
@@ -2112,8 +2120,8 @@
     "dashMeshCount": 1,
     "stopAngle": 0.075,
     "hasRing": true,
-    "ringOpacity": 0.9472814904004396,
-    "ringScale": 0.4810498285280674,
+    "ringOpacity": 0.9574406514739268,
+    "ringScale": 0.48260756655933545,
     "flagVisible": true,
     "flagChildCount": 1,
     "flagScale": 1,
@@ -2135,16 +2143,16 @@
   },
   "characterRingPulse": {
     "samples": [
-      0.959,
-      0.894,
-      0.773,
-      0.677
+      0.944,
+      0.949,
+      0.862,
+      0.74
     ],
-    "range": 0.281
+    "range": 0.21
   },
   "characterTrailFade": {
     "before": 0.852727272727273,
-    "after": 0.3988181818181926,
+    "after": 0.39872727272727826,
     "activeBefore": 1,
     "activeAfter": 3
   },
@@ -2168,44 +2176,44 @@
     "walking": true,
     "arrived": false,
     "dir": [
-      -0.7028134163790924,
-      0.4882169027984852,
-      0.5173949725107533
+      -0.7028236351019598,
+      0.4882020849885947,
+      0.5173950735703388
     ],
     "faceDir": [
-      -0.654911330782282,
-      -0.7280311930997109,
-      -0.20263694304541804
+      -0.6549006860392377,
+      -0.7280368992078693,
+      -0.20265084460008287
     ],
     "targetDir": [
       -0.9550379828736094,
       -0.044888947943007,
       0.29306557904550584
     ],
-    "angleToTarget": 0.6419518052884302,
-    "totalAngle": 0.6419518052884302,
+    "angleToTarget": 0.6419343455944434,
+    "totalAngle": 0.6419343455944434,
     "walkedAngle": 0,
     "routeVersion": 2,
     "routeStartDir": [
-      -0.7028134163790924,
-      0.4882169027984852,
-      0.5173949725107533
+      -0.7028236351019598,
+      0.4882020849885947,
+      0.5173950735703388
     ],
     "dashCount": 11,
     "dashMeshCount": 1,
     "stopAngle": 0.075,
     "hasRing": true,
-    "ringOpacity": 0.9549782310635291,
+    "ringOpacity": 0.9514115865952655,
     "ringScale": 0.46,
     "flagVisible": true,
     "flagChildCount": 1,
     "flagScale": 1,
-    "uprightDot": 0.9998505879532238,
-    "facingDot": 1.0000000000000002,
-    "modelForwardDot": 0.9698387664437339,
-    "footGap": 0.008000000000000451,
-    "walkBlend": 0.999954281155831,
-    "walkPhase": 10.492649999999871,
+    "uprightDot": 0.9998505879751278,
+    "facingDot": 1.0000000000000004,
+    "modelForwardDot": 0.9698373428852906,
+    "footGap": 0.008000000000000007,
+    "walkBlend": 0.9999543268518234,
+    "walkPhase": 10.493699999999933,
     "dashVisibleCount": 11,
     "footprintsActive": 0,
     "footprintMinFade": 0,
@@ -2236,44 +2244,44 @@
     "walking": true,
     "arrived": false,
     "dir": [
-      -0.7028134163790924,
-      0.4882169027984852,
-      0.5173949725107533
+      -0.7028236351019598,
+      0.4882020849885947,
+      0.5173950735703388
     ],
     "faceDir": [
-      -0.654911330782282,
-      -0.7280311930997109,
-      -0.20263694304541804
+      -0.6549006860392377,
+      -0.7280368992078693,
+      -0.20265084460008287
     ],
     "targetDir": [
       -0.9550379828736094,
       -0.044888947943007,
       0.29306557904550584
     ],
-    "angleToTarget": 0.6419518052884302,
-    "totalAngle": 0.6419518052884302,
+    "angleToTarget": 0.6419343455944434,
+    "totalAngle": 0.6419343455944434,
     "walkedAngle": 0,
     "routeVersion": 2,
     "routeStartDir": [
-      -0.7028134163790924,
-      0.4882169027984852,
-      0.5173949725107533
+      -0.7028236351019598,
+      0.4882020849885947,
+      0.5173950735703388
     ],
     "dashCount": 11,
     "dashMeshCount": 1,
     "stopAngle": 0.075,
     "hasRing": true,
-    "ringOpacity": 0.9549782310635291,
+    "ringOpacity": 0.9514115865952655,
     "ringScale": 0.46,
     "flagVisible": true,
     "flagChildCount": 1,
     "flagScale": 1,
-    "uprightDot": 0.9998505879532238,
-    "facingDot": 1.0000000000000002,
-    "modelForwardDot": 0.9698387664437339,
-    "footGap": 0.008000000000000451,
-    "walkBlend": 0.999954281155831,
-    "walkPhase": 10.492649999999871,
+    "uprightDot": 0.9998505879751278,
+    "facingDot": 1.0000000000000004,
+    "modelForwardDot": 0.9698373428852906,
+    "footGap": 0.008000000000000007,
+    "walkBlend": 0.9999543268518234,
+    "walkPhase": 10.493699999999933,
     "dashVisibleCount": 11,
     "footprintsActive": 0,
     "footprintMinFade": 0,
@@ -2285,8 +2293,8 @@
     "gaitShaderActive": true
   },
   "characterReplanDelta": {
-    "startShift": 0.008999999999980728,
-    "oldStartShift": 0.17987399999999643,
+    "startShift": 0.008999999999993064,
+    "oldStartShift": 0.17989199999999825,
     "oldTargetShift": 0.14901526636502735
   },
   "characterArrivalFeedback": {
@@ -2298,15 +2306,15 @@
       "arrivalActive": true,
       "arrivalProgress": 0.0040000000000000036,
       "arrivalDuration": 0.5,
-      "angleToTarget": 0.07499999999999633,
+      "angleToTarget": 0.07499999999999782,
       "stopAngle": 0.075,
       "dashCount": 0,
       "dashVisibleCount": 0,
       "footprintsActive": 0,
       "hasRing": true,
       "flagVisible": true,
-      "ringScale": 0.4827495409134396,
-      "ringOpacity": 0.9457949185136131,
+      "ringScale": 0.48376920254737027,
+      "ringOpacity": 0.9523998290606778,
       "flagScale": 1.00223552,
       "routeVersion": 2,
       "targetDir": [
@@ -2322,15 +2330,15 @@
       "arrivalActive": true,
       "arrivalProgress": 0.504,
       "arrivalDuration": 0.5,
-      "angleToTarget": 0.07499999999999633,
+      "angleToTarget": 0.07499999999999782,
       "stopAngle": 0.075,
       "dashCount": 0,
       "dashVisibleCount": 0,
       "footprintsActive": 0,
       "hasRing": true,
       "flagVisible": true,
-      "ringScale": 0.6008917584690993,
-      "ringOpacity": 0.45166871294658045,
+      "ringScale": 0.6096554352829061,
+      "ringOpacity": 0.4740982682524132,
       "flagScale": 1.2111155200000001,
       "routeVersion": 2,
       "targetDir": [
@@ -2384,44 +2392,44 @@
     "walking": true,
     "arrived": false,
     "dir": [
-      -0.9445814295319296,
-      0.020832633999571304,
-      0.32761551297833325
+      -0.9445812773911664,
+      0.02083237037862495,
+      0.32761596839360596
     ],
     "faceDir": [
-      0.25429329541071916,
-      -0.5847061621831574,
-      0.7703594121020395
+      0.25429370921037386,
+      -0.5847065630996291,
+      0.7703589712103374
     ],
     "targetDir": [
       -0.9004713671851159,
       -0.060025756825659235,
       0.43075309098980985
     ],
-    "angleToTarget": 0.13838960596575456,
-    "totalAngle": 0.13838960596575456,
+    "angleToTarget": 0.13838906230316111,
+    "totalAngle": 0.13838906230316111,
     "walkedAngle": 0,
     "routeVersion": 3,
     "routeStartDir": [
-      -0.9445814295319296,
-      0.020832633999571304,
-      0.32761551297833325
+      -0.9445812773911664,
+      0.02083237037862495,
+      0.32761596839360596
     ],
     "dashCount": 1,
     "dashMeshCount": 1,
     "stopAngle": 0.075,
     "hasRing": true,
-    "ringOpacity": 0.01463710289046085,
+    "ringOpacity": 0.015313312539744623,
     "ringScale": 0.46,
     "flagVisible": true,
     "flagChildCount": 1,
     "flagScale": 1,
-    "uprightDot": 0.9999999994162343,
+    "uprightDot": 0.9999999994173095,
     "facingDot": 1,
-    "modelForwardDot": 0.12215336316529746,
-    "footGap": 0.008000000000000451,
+    "modelForwardDot": 0.12214660472648864,
+    "footGap": 0.008000000000000007,
     "walkBlend": 0.0008938254928488957,
-    "walkPhase": 43.54664999999978,
+    "walkPhase": 43.54769999999984,
     "dashVisibleCount": 1,
     "footprintsActive": 0,
     "footprintMinFade": 0,
@@ -2452,14 +2460,14 @@
     "walking": false,
     "arrived": false,
     "dir": [
-      -0.9445814295319296,
-      0.020832633999571304,
-      0.32761551297833325
+      -0.9445812773911664,
+      0.02083237037862495,
+      0.32761596839360596
     ],
     "faceDir": [
-      0.25429329541071916,
-      -0.5847061621831574,
-      0.7703594121020395
+      0.25429370921037386,
+      -0.5847065630996291,
+      0.7703589712103374
     ],
     "targetDir": null,
     "angleToTarget": null,
@@ -2476,12 +2484,12 @@
     "flagVisible": false,
     "flagChildCount": 1,
     "flagScale": 1,
-    "uprightDot": 0.9999999994162343,
+    "uprightDot": 0.9999999994173095,
     "facingDot": 1,
     "modelForwardDot": 1,
-    "footGap": 0.008000000000000451,
+    "footGap": 0.008000000000000007,
     "walkBlend": 0.0008938254928488957,
-    "walkPhase": 43.54664999999978,
+    "walkPhase": 43.54769999999984,
     "dashVisibleCount": 0,
     "footprintsActive": 0,
     "footprintMinFade": 0,
@@ -2496,7 +2504,7 @@
   "mobile": {
     "state": {
       "ready": true,
-      "elapsedTime": 0.5834,
+      "elapsedTime": 0.5834000000000025,
       "zoom": 1,
       "targetZoom": 1,
       "view": {
@@ -2525,7 +2533,7 @@
       "qualityReductions": 0,
       "render": {
         "calls": 31,
-        "triangles": 386704,
+        "triangles": 392465,
         "pixelRatio": 1.5
       }
     },
@@ -2621,30 +2629,30 @@
     },
     "touchDrag": {
       "view": {
-        "yaw": -0.3658030426479061,
-        "pitch": 0.13717614099296477,
+        "yaw": -0.35661333663671163,
+        "pitch": 0.13373000123876685,
         "targetYaw": -0.4113744075829384,
         "targetPitch": 0.1542654028436019
       },
       "layers": {
         "sky": [
-          -0.006858807049648238,
-          -0.018290152132395304,
+          -0.006686500061938343,
+          -0.01783066683183558,
           0
         ],
         "far": [
-          -0.017489957976603007,
-          -0.046639887937608024,
+          -0.017050575157942775,
+          -0.045468200421180736,
           0
         ],
         "mid": [
-          -0.04080990194540702,
-          -0.10882640518775205,
+          -0.03978467536853314,
+          -0.1060924676494217,
           0
         ],
         "near": [
-          -0.08230568459577886,
-          -0.21948182558874366,
+          -0.08023800074326011,
+          -0.21396800198202698,
           0
         ],
         "follows": {
@@ -2665,16 +2673,16 @@
     "ready": true,
     "loading": false,
     "total": 14,
-    "uniqueModelCount": 10,
+    "uniqueModelCount": 12,
     "loaded": 14,
     "glbCount": 14,
     "placeholderCount": 0,
     "fallbackCount": 0,
-    "totalTrianglesBefore": 930261,
-    "totalTrianglesAfter": 129838,
+    "totalTrianglesBefore": 866495,
+    "totalTrianglesAfter": 135599,
     "errors": [],
     "minimumPairClearance": 0.028,
-    "minTreeClearance": 0.018,
+    "minTreeClearance": 0.011,
     "entries": [
       {
         "id": "zhongshan-bridge",
@@ -3019,41 +3027,6 @@
         "cloneOf": "sand-grid"
       },
       {
-        "id": "sand-grid-3",
-        "name": "防沙田字格",
-        "zone": "desert-edge",
-        "source": "glb",
-        "model": "模型/防沙田字格.glb",
-        "pendingModel": false,
-        "direction": [
-          -0.951104,
-          0.219501,
-          0.217301
-        ],
-        "scale": 0.504,
-        "yawDeg": -34,
-        "orientation": "normal",
-        "groundHeight": 0.0928,
-        "terrainReliefUnderFootprint": 0.0963,
-        "groundOffset": -0.004,
-        "baseGap": -0.004,
-        "desertMask": 0.68,
-        "riverEdgeGap": 0.765,
-        "nearestTreeAngle": 0.217,
-        "footprintAngle": 0.126,
-        "treeClearance": 0.051,
-        "size": [
-          0.501,
-          0.126,
-          0.504
-        ],
-        "uprightDot": 1,
-        "trianglesBefore": 75773,
-        "trianglesAfter": 8639,
-        "mergeMode": "scene",
-        "cloneOf": "sand-grid"
-      },
-      {
         "id": "sand-grid-4",
         "name": "防沙田字格",
         "zone": "desert-edge",
@@ -3077,41 +3050,6 @@
         "nearestTreeAngle": 0.184,
         "footprintAngle": 0.126,
         "treeClearance": 0.018,
-        "size": [
-          0.501,
-          0.126,
-          0.504
-        ],
-        "uprightDot": 1,
-        "trianglesBefore": 75773,
-        "trianglesAfter": 8639,
-        "mergeMode": "scene",
-        "cloneOf": "sand-grid"
-      },
-      {
-        "id": "sand-grid-5",
-        "name": "防沙田字格",
-        "zone": "desert-edge",
-        "source": "glb",
-        "model": "模型/防沙田字格.glb",
-        "pendingModel": false,
-        "direction": [
-          0.474886,
-          0.726079,
-          -0.497285
-        ],
-        "scale": 0.504,
-        "yawDeg": -28,
-        "orientation": "normal",
-        "groundHeight": 0.0544,
-        "terrainReliefUnderFootprint": 0.0562,
-        "groundOffset": -0.004,
-        "baseGap": -0.004,
-        "desertMask": 0.681,
-        "riverEdgeGap": 0.337,
-        "nearestTreeAngle": 0.218,
-        "footprintAngle": 0.126,
-        "treeClearance": 0.052,
         "size": [
           0.501,
           0.126,
@@ -3192,6 +3130,76 @@
         "trianglesAfter": 10080,
         "mergeMode": "scene",
         "cloneOf": null
+      },
+      {
+        "id": "kongtong-temple",
+        "name": "崆峒山道观",
+        "zone": "grass",
+        "source": "glb",
+        "model": "模型/崆峒山道观.glb",
+        "pendingModel": false,
+        "direction": [
+          0.917892,
+          -0.374871,
+          -0.13018
+        ],
+        "scale": 0.552,
+        "yawDeg": 18,
+        "orientation": "normal",
+        "groundHeight": 0.104,
+        "terrainReliefUnderFootprint": 0.0163,
+        "groundOffset": -0.004,
+        "baseGap": -0.004,
+        "desertMask": 0,
+        "riverEdgeGap": 0.715,
+        "nearestTreeAngle": 0.184,
+        "footprintAngle": 0.131,
+        "treeClearance": 0.013,
+        "size": [
+          0.524,
+          0.387,
+          0.524
+        ],
+        "uprightDot": 1,
+        "trianglesBefore": 44716,
+        "trianglesAfter": 11519,
+        "mergeMode": "scene",
+        "cloneOf": null
+      },
+      {
+        "id": "qingyang-old-city",
+        "name": "庆阳环州故城",
+        "zone": "grass",
+        "source": "glb",
+        "model": "模型/庆阳环州故城.glb",
+        "pendingModel": false,
+        "direction": [
+          0.07883,
+          -0.844131,
+          -0.53031
+        ],
+        "scale": 0.48,
+        "yawDeg": -24,
+        "orientation": "normal",
+        "groundHeight": 0.0793,
+        "terrainReliefUnderFootprint": 0.0352,
+        "groundOffset": -0.004,
+        "baseGap": -0.004,
+        "desertMask": 0,
+        "riverEdgeGap": 0.627,
+        "nearestTreeAngle": 0.165,
+        "footprintAngle": 0.114,
+        "treeClearance": 0.011,
+        "size": [
+          0.456,
+          0.308,
+          0.456
+        ],
+        "uprightDot": 1,
+        "trianglesBefore": 43064,
+        "trianglesAfter": 11520,
+        "mergeMode": "scene",
+        "cloneOf": null
       }
     ],
     "separations": [
@@ -3212,12 +3220,6 @@
         "b": "mogao-caves",
         "angle": 0.382,
         "clearance": 0.113
-      },
-      {
-        "a": "white-pagoda-hill",
-        "b": "sand-grid-3",
-        "angle": 0.552,
-        "clearance": 0.306
       },
       {
         "a": "zhongshan-bridge",
@@ -3244,16 +3246,22 @@
         "clearance": 0.439
       },
       {
-        "a": "mogao-caves",
-        "b": "sand-grid-3",
-        "angle": 0.714,
-        "clearance": 0.479
-      },
-      {
         "a": "zhongshan-bridge",
         "b": "sand-grid-2",
         "angle": 0.74,
         "clearance": 0.481
+      },
+      {
+        "a": "zhagana",
+        "b": "kongtong-temple",
+        "angle": 0.8,
+        "clearance": 0.531
+      },
+      {
+        "a": "sand-grid",
+        "b": "qingyang-old-city",
+        "angle": 0.799,
+        "clearance": 0.559
       },
       {
         "a": "yellow-river-mother",
@@ -3268,28 +3276,16 @@
         "clearance": 0.568
       },
       {
-        "a": "zhongshan-bridge",
-        "b": "sand-grid-3",
-        "angle": 0.829,
-        "clearance": 0.57
-      },
-      {
-        "a": "zhangye-danxia",
-        "b": "sand-grid-5",
-        "angle": 0.852,
-        "clearance": 0.606
-      },
-      {
         "a": "crescent-spring",
         "b": "sand-grid-2",
         "angle": 0.895,
         "clearance": 0.609
       },
       {
-        "a": "crescent-spring",
-        "b": "sand-grid-3",
-        "angle": 0.932,
-        "clearance": 0.646
+        "a": "zhagana",
+        "b": "qingyang-old-city",
+        "angle": 0.895,
+        "clearance": 0.643
       },
       {
         "a": "yellow-river-mother",
@@ -3304,10 +3300,16 @@
         "clearance": 0.675
       },
       {
-        "a": "sand-grid-4",
-        "b": "sand-grid-5",
-        "angle": 0.999,
-        "clearance": 0.747
+        "a": "sand-grid-2",
+        "b": "qingyang-old-city",
+        "angle": 0.934,
+        "clearance": 0.694
+      },
+      {
+        "a": "jiayuguan-pass",
+        "b": "qingyang-old-city",
+        "angle": 0.949,
+        "clearance": 0.732
       },
       {
         "a": "yellow-river-mother",
@@ -3316,10 +3318,10 @@
         "clearance": 0.758
       },
       {
-        "a": "sand-grid-2",
-        "b": "sand-grid-3",
-        "angle": 1.039,
-        "clearance": 0.787
+        "a": "zhangye-danxia",
+        "b": "kongtong-temple",
+        "angle": 1.036,
+        "clearance": 0.785
       },
       {
         "a": "mogao-caves",
@@ -3328,22 +3330,34 @@
         "clearance": 0.805
       },
       {
+        "a": "zhangye-danxia",
+        "b": "qingyang-old-city",
+        "angle": 1.04,
+        "clearance": 0.806
+      },
+      {
         "a": "mogao-caves",
         "b": "jiayuguan-pass",
         "angle": 1.024,
         "clearance": 0.812
       },
       {
-        "a": "sand-grid",
-        "b": "sand-grid-5",
-        "angle": 1.128,
-        "clearance": 0.876
+        "a": "kongtong-temple",
+        "b": "qingyang-old-city",
+        "angle": 1.095,
+        "clearance": 0.85
       },
       {
         "a": "crescent-spring",
         "b": "sand-grid",
         "angle": 1.176,
         "clearance": 0.89
+      },
+      {
+        "a": "sand-grid",
+        "b": "kongtong-temple",
+        "angle": 1.156,
+        "clearance": 0.899
       },
       {
         "a": "mogao-caves",
@@ -3370,12 +3384,6 @@
         "clearance": 0.975
       },
       {
-        "a": "sand-grid-3",
-        "b": "sand-grid-4",
-        "angle": 1.243,
-        "clearance": 0.991
-      },
-      {
         "a": "sand-grid-4",
         "b": "gansu-museum",
         "angle": 1.235,
@@ -3389,21 +3397,15 @@
       },
       {
         "a": "yellow-river-mother",
-        "b": "sand-grid-3",
-        "angle": 1.277,
-        "clearance": 1.043
-      },
-      {
-        "a": "yellow-river-mother",
         "b": "sand-grid-2",
         "angle": 1.278,
         "clearance": 1.044
       },
       {
-        "a": "crescent-spring",
-        "b": "sand-grid-5",
-        "angle": 1.337,
-        "clearance": 1.051
+        "a": "zhongshan-bridge",
+        "b": "qingyang-old-city",
+        "angle": 1.305,
+        "clearance": 1.058
       },
       {
         "a": "zhongshan-bridge",
@@ -3424,16 +3426,16 @@
         "clearance": 1.091
       },
       {
-        "a": "mogao-caves",
-        "b": "sand-grid-5",
-        "angle": 1.329,
-        "clearance": 1.094
-      },
-      {
         "a": "zhongshan-bridge",
         "b": "crescent-spring",
         "angle": 1.405,
         "clearance": 1.112
+      },
+      {
+        "a": "yellow-river-mother",
+        "b": "qingyang-old-city",
+        "angle": 1.368,
+        "clearance": 1.146
       },
       {
         "a": "white-pagoda-hill",
@@ -3446,12 +3448,6 @@
         "b": "jiayuguan-pass",
         "angle": 1.406,
         "clearance": 1.17
-      },
-      {
-        "a": "jiayuguan-pass",
-        "b": "sand-grid-3",
-        "angle": 1.402,
-        "clearance": 1.173
       },
       {
         "a": "zhongshan-bridge",
@@ -3472,18 +3468,6 @@
         "clearance": 1.206
       },
       {
-        "a": "jiayuguan-pass",
-        "b": "sand-grid-5",
-        "angle": 1.449,
-        "clearance": 1.22
-      },
-      {
-        "a": "sand-grid-3",
-        "b": "gansu-museum",
-        "angle": 1.449,
-        "clearance": 1.22
-      },
-      {
         "a": "zhangye-danxia",
         "b": "sand-grid-2",
         "angle": 1.505,
@@ -3500,6 +3484,18 @@
         "b": "sand-grid",
         "angle": 1.523,
         "clearance": 1.288
+      },
+      {
+        "a": "crescent-spring",
+        "b": "qingyang-old-city",
+        "angle": 1.574,
+        "clearance": 1.3
+      },
+      {
+        "a": "white-pagoda-hill",
+        "b": "qingyang-old-city",
+        "angle": 1.548,
+        "clearance": 1.314
       },
       {
         "a": "sand-grid-2",
@@ -3526,10 +3522,28 @@
         "clearance": 1.36
       },
       {
+        "a": "gansu-museum",
+        "b": "kongtong-temple",
+        "angle": 1.621,
+        "clearance": 1.387
+      },
+      {
+        "a": "yellow-river-mother",
+        "b": "kongtong-temple",
+        "angle": 1.687,
+        "clearance": 1.448
+      },
+      {
         "a": "white-pagoda-hill",
         "b": "sand-grid-4",
         "angle": 1.738,
         "clearance": 1.492
+      },
+      {
+        "a": "jiayuguan-pass",
+        "b": "kongtong-temple",
+        "angle": 1.778,
+        "clearance": 1.544
       },
       {
         "a": "zhangye-danxia",
@@ -3556,22 +3570,16 @@
         "clearance": 1.711
       },
       {
+        "a": "mogao-caves",
+        "b": "qingyang-old-city",
+        "angle": 1.942,
+        "clearance": 1.719
+      },
+      {
         "a": "jiayuguan-pass",
         "b": "sand-grid-4",
         "angle": 1.955,
         "clearance": 1.726
-      },
-      {
-        "a": "sand-grid-3",
-        "b": "sand-grid-5",
-        "angle": 1.983,
-        "clearance": 1.731
-      },
-      {
-        "a": "sand-grid-5",
-        "b": "gansu-museum",
-        "angle": 1.962,
-        "clearance": 1.733
       },
       {
         "a": "zhongshan-bridge",
@@ -3598,16 +3606,22 @@
         "clearance": 1.757
       },
       {
+        "a": "sand-grid-2",
+        "b": "kongtong-temple",
+        "angle": 2.029,
+        "clearance": 1.772
+      },
+      {
+        "a": "sand-grid-4",
+        "b": "kongtong-temple",
+        "angle": 2.034,
+        "clearance": 1.777
+      },
+      {
         "a": "white-pagoda-hill",
         "b": "sand-grid",
         "angle": 2.024,
         "clearance": 1.778
-      },
-      {
-        "a": "sand-grid",
-        "b": "sand-grid-3",
-        "angle": 2.05,
-        "clearance": 1.798
       },
       {
         "a": "sand-grid",
@@ -3622,22 +3636,10 @@
         "clearance": 1.821
       },
       {
-        "a": "sand-grid-2",
-        "b": "sand-grid-5",
-        "angle": 2.099,
-        "clearance": 1.847
-      },
-      {
-        "a": "sand-grid-5",
-        "b": "zhagana",
-        "angle": 2.14,
-        "clearance": 1.876
-      },
-      {
-        "a": "sand-grid-3",
-        "b": "zhagana",
-        "angle": 2.16,
-        "clearance": 1.896
+        "a": "zhongshan-bridge",
+        "b": "kongtong-temple",
+        "angle": 2.138,
+        "clearance": 1.874
       },
       {
         "a": "sand-grid-2",
@@ -3664,10 +3666,16 @@
         "clearance": 1.957
       },
       {
-        "a": "zhangye-danxia",
-        "b": "sand-grid-3",
-        "angle": 2.219,
-        "clearance": 1.973
+        "a": "gansu-museum",
+        "b": "qingyang-old-city",
+        "angle": 2.191,
+        "clearance": 1.974
+      },
+      {
+        "a": "crescent-spring",
+        "b": "kongtong-temple",
+        "angle": 2.32,
+        "clearance": 2.029
       },
       {
         "a": "crescent-spring",
@@ -3688,6 +3696,12 @@
         "clearance": 2.136
       },
       {
+        "a": "white-pagoda-hill",
+        "b": "kongtong-temple",
+        "angle": 2.411,
+        "clearance": 2.16
+      },
+      {
         "a": "yellow-river-mother",
         "b": "zhangye-danxia",
         "angle": 2.398,
@@ -3700,10 +3714,10 @@
         "clearance": 2.21
       },
       {
-        "a": "white-pagoda-hill",
-        "b": "sand-grid-5",
-        "angle": 2.517,
-        "clearance": 2.271
+        "a": "mogao-caves",
+        "b": "kongtong-temple",
+        "angle": 2.588,
+        "clearance": 2.348
       },
       {
         "a": "zhangye-danxia",
@@ -3718,12 +3732,6 @@
         "clearance": 2.473
       },
       {
-        "a": "zhongshan-bridge",
-        "b": "sand-grid-5",
-        "angle": 2.738,
-        "clearance": 2.479
-      },
-      {
         "a": "sand-grid",
         "b": "gansu-museum",
         "angle": 2.778,
@@ -3736,10 +3744,10 @@
         "clearance": 2.603
       },
       {
-        "a": "yellow-river-mother",
-        "b": "sand-grid-5",
-        "angle": 2.905,
-        "clearance": 2.671
+        "a": "sand-grid-4",
+        "b": "qingyang-old-city",
+        "angle": 2.848,
+        "clearance": 2.608
       }
     ]
   },
@@ -3757,7 +3765,7 @@
       "pixelRatio": 1,
       "landmarkReady": true,
       "landmarksLoaded": 14,
-      "landmarkTriangles": 177123,
+      "landmarkTriangles": 185122,
       "overflow": {
         "iw": 1920,
         "ih": 1080,
@@ -3778,7 +3786,7 @@
       "pixelRatio": 1.5,
       "landmarkReady": true,
       "landmarksLoaded": 14,
-      "landmarkTriangles": 177123,
+      "landmarkTriangles": 185122,
       "overflow": {
         "iw": 1440,
         "ih": 900,
@@ -3799,7 +3807,7 @@
       "pixelRatio": 1.5,
       "landmarkReady": true,
       "landmarksLoaded": 14,
-      "landmarkTriangles": 129838,
+      "landmarkTriangles": 135599,
       "overflow": {
         "iw": 768,
         "ih": 1024,
@@ -3820,7 +3828,7 @@
       "pixelRatio": 1.5,
       "landmarkReady": true,
       "landmarksLoaded": 14,
-      "landmarkTriangles": 129838,
+      "landmarkTriangles": 135599,
       "overflow": {
         "iw": 844,
         "ih": 390,
@@ -3841,7 +3849,7 @@
       "pixelRatio": 1.5,
       "landmarkReady": true,
       "landmarksLoaded": 14,
-      "landmarkTriangles": 129838,
+      "landmarkTriangles": 135599,
       "overflow": {
         "iw": 360,
         "ih": 640,
@@ -3907,6 +3915,7 @@
     "bridgeCrossesPerpendicularToRiver": true,
     "motherMovedToAnnotatedA": true,
     "zhaganaMovedToGrasslandBelly": true,
+    "newBuildingsInsideTwoCircledGrassSites": true,
     "whitePagodaHighlandAcrossRiver": true,
     "landmarksGroundedAndUpright": true,
     "landmarksSizedBetweenTreesAndHills": true,

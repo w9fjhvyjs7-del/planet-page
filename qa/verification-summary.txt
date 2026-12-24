@@ -46,6 +46,7 @@
     "bridgeCrossesPerpendicularToRiver": true,
     "motherMovedToAnnotatedA": true,
     "zhaganaMovedToGrasslandBelly": true,
+    "newBuildingsInsideTwoCircledGrassSites": true,
     "whitePagodaHighlandAcrossRiver": true,
     "landmarksGroundedAndUpright": true,
     "landmarksSizedBetweenTreesAndHills": true,
@@ -278,17 +279,17 @@
   "inertia": {
     "dragAngle": 0.640059236173343,
     "releaseVelocity": {
-      "x": 0.0935613357967155,
-      "y": 0.03666203274458359
+      "x": 0.07734207182032751,
+      "y": 0.030869440418923023
     },
     "extraAfter60ms": 0,
-    "extraAfter960ms": 0.03772958834115594,
-    "extraAfter4160ms": 0.0016662606652991206,
+    "extraAfter960ms": 0.031266732920973435,
+    "extraAfter4160ms": 0.0011714558266953188,
     "finalVelocity": {
-      "x": 0.004131403662347004,
-      "y": 0.0016188915545108714
+      "x": 0.0038893345427362174,
+      "y": 0.0015523450317592804
     },
-    "finalViewYaw": -0.13779618915886505
+    "finalViewYaw": -0.14508965556211217
   },
   "returnSeq": [
     {
@@ -321,23 +322,23 @@
     },
     {
       "waitMs": 1600,
-      "yaw": -0.4084,
-      "pitch": 0.1459,
-      "targetYaw": -0.3693,
-      "targetPitch": 0.1319
+      "yaw": -0.4371,
+      "pitch": 0.1561,
+      "targetYaw": -0.3961,
+      "targetPitch": 0.1414
     },
     {
       "waitMs": 2200,
-      "yaw": -0.3096,
-      "pitch": 0.1106,
-      "targetYaw": -0.2791,
-      "targetPitch": 0.0997
+      "yaw": -0.3319,
+      "pitch": 0.1185,
+      "targetYaw": -0.2993,
+      "targetPitch": 0.1069
     }
   ],
   "mobile": {
     "touchView": {
-      "yaw": -0.3658030426479061,
-      "pitch": 0.13717614099296477,
+      "yaw": -0.35661333663671163,
+      "pitch": 0.13373000123876685,
       "targetYaw": -0.4113744075829384,
       "targetPitch": 0.1542654028436019
     },

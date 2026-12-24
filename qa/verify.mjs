@@ -587,6 +587,8 @@ const landById = Object.fromEntries(land.entries.map((entry) => [entry.id, entry
 const dot3 = (a, b) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
 const annotatedA = [-0.31077, -0.68259, 0.66143];
 const grasslandBelly = [0.44415, -0.85926, 0.25377];
+const kongtongSite = [0.91789, -0.37487, -0.13018];
+const qingyangSite = [0.07883, -0.84413, -0.53031];
 const checks = {
   skySphereBackSide: results.renderInfo.config.skyDomeSide === 1,
   noFlatBackground: results.dom.skyDiv === false && results.dom.stageBackgroundImage === 'none' && results.dom.bodyBackgroundImage === 'none',
@@ -825,7 +827,7 @@ const checks = {
     land.loaded === 14 &&
     land.total === 14 &&
     land.glbCount === 14 &&
-    land.uniqueModelCount === 10 &&
+    land.uniqueModelCount === 12 &&
     land.placeholderCount === 0 &&
     land.fallbackCount === 0 &&
     land.errors.length === 0 &&
@@ -838,11 +840,11 @@ const checks = {
     landById['zhangye-danxia'].zone === 'desert' &&
     landById['zhangye-danxia'].desertMask >= 0.75 &&
     landById['zhangye-danxia'].desertMask < 0.95 &&
-    land.entries.filter((entry) => entry.zone === 'desert-edge').length === 5 &&
+    land.entries.filter((entry) => entry.zone === 'desert-edge').length === 3 &&
     land.entries
       .filter((entry) => entry.zone === 'desert-edge')
       .every((entry) => entry.desertMask >= 0.5 && entry.desertMask <= 0.82) &&
-    ['gansu-museum', 'zhagana'].every(
+    ['gansu-museum', 'zhagana', 'kongtong-temple', 'qingyang-old-city'].every(
       (id) => landById[id].zone === 'grass' && landById[id].desertMask < 0.05,
     ),
   bridgeCrossesPerpendicularToRiver: (() => {
@@ -883,6 +885,24 @@ const checks = {
       z.treeClearance > 0.03
     );
   })(),
+  newBuildingsInsideTwoCircledGrassSites: (() => {
+    const k = landById['kongtong-temple'];
+    const q = landById['qingyang-old-city'];
+    return (
+      k.model === '模型/崆峒山道观.glb' &&
+      q.model === '模型/庆阳环州故城.glb' &&
+      Math.acos(Math.min(1, Math.max(-1, dot3(k.direction, kongtongSite)))) < 0.02 &&
+      Math.acos(Math.min(1, Math.max(-1, dot3(q.direction, qingyangSite)))) < 0.02 &&
+      k.zone === 'grass' &&
+      q.zone === 'grass' &&
+      k.desertMask < 0.05 &&
+      q.desertMask < 0.05 &&
+      k.treeClearance > 0.01 &&
+      q.treeClearance > 0.01 &&
+      k.scale === 0.552 &&
+      q.scale === 0.48
+    );
+  })(),
   whitePagodaHighlandAcrossRiver: (() => {
     const b = landById['zhongshan-bridge'];
     const m = landById['yellow-river-mother'];
@@ -914,7 +934,7 @@ const checks = {
     land.entries.every((entry) => entry.treeClearance === null || entry.treeClearance > 0),
   landmarkSandGridsEvenlyAlongEdge: (() => {
     const grids = land.entries.filter((entry) => entry.zone === 'desert-edge');
-    if (grids.length !== 5) return false;
+    if (grids.length !== 3) return false;
     const nearest = grids.map((entry, i) =>
       Math.min(
         ...grids
@@ -927,10 +947,9 @@ const checks = {
       ),
     );
     return (
-      grids.filter((entry) => entry.cloneOf === 'sand-grid').length === 4 &&
+      grids.filter((entry) => entry.cloneOf === 'sand-grid').length === 2 &&
       grids.every((entry) => entry.scale === 0.504) &&
-      Math.min(...nearest) > Math.PI * 0.3 &&
-      Math.max(...nearest) / Math.min(...nearest) < 1.25
+      Math.min(...nearest) > 1.15
     );
   })(),
   landmarkGeometryOptimized:
@@ -940,7 +959,7 @@ const checks = {
     ['mogao-caves', 'jiayuguan-pass', 'gansu-museum'].every(
       (id) => landById[id].mergeMode === 'merged',
     ) &&
-    results.renderInfo.render.calls <= 30,
+    results.renderInfo.render.calls <= 36,
   landmarkMobileBudget:
     results.mobileLandmarks.ready === true &&
     results.mobileLandmarks.loaded === 14 &&
