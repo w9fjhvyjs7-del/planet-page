@@ -148,9 +148,9 @@ export const LANDMARK_CONFIG = [
   },
   {
     id: 'zhagana',
-    name: '扎戛纳',
+    name: '扎尕那',
     zone: 'grass',
-    model: '模型/扎戛纳.glb',
+    model: '模型/扎尕那.glb',
     direction: [0.44415, -0.85926, 0.25377],
     scale: 0.552,
     yawDeg: 24,

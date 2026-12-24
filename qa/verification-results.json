@@ -542,10 +542,10 @@
       },
       {
         "id": "zhagana",
-        "name": "扎戛纳",
+        "name": "扎尕那",
         "zone": "grass",
         "source": "glb",
-        "model": "模型/扎戛纳.glb",
+        "model": "模型/扎尕那.glb",
         "pendingModel": false,
         "direction": [
           0.444151,
@@ -3098,10 +3098,10 @@
       },
       {
         "id": "zhagana",
-        "name": "扎戛纳",
+        "name": "扎尕那",
         "zone": "grass",
         "source": "glb",
-        "model": "模型/扎戛纳.glb",
+        "model": "模型/扎尕那.glb",
         "pendingModel": false,
         "direction": [
           0.444151,
