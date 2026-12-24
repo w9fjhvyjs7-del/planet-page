@@ -97,12 +97,15 @@ const errors = () => cdp.events.filter(e =>
 ).map(e => e.params.exceptionDetails?.text || e.params.entry?.text || JSON.stringify(e.params.args));
 const waitCharacter = async () => {
   const started = Date.now();
-  while (Date.now() - started < 20000) {
+  while (Date.now() - started < 120000) {
     const s = await cdp.evaluate('window.__planetDebug.getCharacterState()');
-    if (s.ready && s.flagReady) return s;
+    if (s.ready && s.flagReady) {
+      const l = await cdp.evaluate('window.__planetDebug.getLandmarksState()');
+      if (l && l.ready) return s;
+    }
     await sleep(100);
   }
-  throw new Error('Character or flag model did not finish loading');
+  throw new Error('Character, flag or landmarks did not finish loading');
 };
 const readState = () => cdp.evaluate(`({
   state: window.__planetDebug.getState(),
@@ -142,6 +145,7 @@ await cdp.reload(); clearErrors(); await waitCharacter(); await sleep(450);
 const d0 = await readState();
 results.vegetationInitial = await cdp.evaluate('window.__planetDebug.getVegetationState()');
 results.lighting = await cdp.evaluate('window.__planetDebug.getLightState()');
+results.landmarks = await cdp.evaluate('window.__planetDebug.getLandmarksState()');
 results.cloudAdjustments = {
   sizeScales: { ...d0.config.params.cloudSizeScale },
   densityScales: { ...d0.config.params.cloudDensityScale },
@@ -492,6 +496,7 @@ results.mobile = {
   },
   overflow: await cdp.evaluate(`({iw:innerWidth,ih:innerHeight,sw:document.documentElement.scrollWidth,sh:document.documentElement.scrollHeight})`),
 };
+results.mobileLandmarks = await cdp.evaluate('window.__planetDebug.getLandmarksState()');
 results.mobile.cloudVisibility = {};
 for (const [name, yaw, pitch] of [
   ['rest', 0, 0],
@@ -546,10 +551,12 @@ for (const cfg of [
   await cdp.setViewport(cfg.w, cfg.h, { mobile:cfg.mobile, dpr:cfg.dpr });
   await cdp.reload(); await waitCharacter(); await sleep(350);
   const s = await readState();
+  const lm = await cdp.evaluate('window.__planetDebug.getLandmarksState()');
   if (cfg.shot) await cdp.screenshot('qa/final-desktop-1920.png');
   results.viewports[cfg.name] = {
     aspect:+s.state.aspect.toFixed(3), baseDistance:+s.state.baseDistance.toFixed(3), compact:s.config.compact,
     layers:s.config.cloudsByLayer, pixelRatio:s.state.render.pixelRatio,
+    landmarkReady:lm.ready, landmarksLoaded:lm.loaded, landmarkTriangles:lm.totalTrianglesAfter,
     overflow:await cdp.evaluate(`({iw:innerWidth,ih:innerHeight,sw:document.documentElement.scrollWidth,sh:document.documentElement.scrollHeight})`),
     errors:errors(),
   };
@@ -575,6 +582,9 @@ await cdp.reload(); await waitCharacter(); await sleep(300);
 const exp = results.renderInfo.config.params;
 const v0 = results.vegetationInitial;
 const v1 = results.vegetationWindLater;
+const land = results.landmarks;
+const landById = Object.fromEntries(land.entries.map((entry) => [entry.id, entry]));
+const dot3 = (a, b) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
 const checks = {
   skySphereBackSide: results.renderInfo.config.skyDomeSide === 1,
   noFlatBackground: results.dom.skyDiv === false && results.dom.stageBackgroundImage === 'none' && results.dom.bodyBackgroundImage === 'none',
@@ -807,6 +817,101 @@ const checks = {
     results.lighting.hemisphere.groundColor === '#ffe2b5' &&
     results.lighting.shadow.mapSize === 2048 &&
     results.lighting.shadow.intensity === 0.7,
+  landmarksAllLoadedFromGLB:
+    land.ready === true &&
+    land.loading === false &&
+    land.loaded === 10 &&
+    land.total === 10 &&
+    land.glbCount === 10 &&
+    land.placeholderCount === 0 &&
+    land.fallbackCount === 0 &&
+    land.errors.length === 0 &&
+    landById['white-pagoda-hill'].source === 'glb' &&
+    landById['white-pagoda-hill'].model === '模型/白塔山.glb',
+  landmarkZonesMatchEcology:
+    ['crescent-spring', 'mogao-caves', 'jiayuguan-pass'].every(
+      (id) => landById[id].zone === 'desert' && landById[id].desertMask >= 0.95,
+    ) &&
+    landById['zhangye-danxia'].zone === 'desert' &&
+    landById['zhangye-danxia'].desertMask >= 0.75 &&
+    landById['zhangye-danxia'].desertMask < 0.95 &&
+    landById['sand-grid'].zone === 'desert-edge' &&
+    landById['sand-grid'].desertMask >= 0.5 &&
+    landById['sand-grid'].desertMask <= 0.82 &&
+    ['gansu-museum', 'zhagana'].every(
+      (id) => landById[id].zone === 'grass' && landById[id].desertMask < 0.05,
+    ),
+  bridgeCrossesPerpendicularToRiver: (() => {
+    const b = landById['zhongshan-bridge'];
+    return (
+      b.bridge &&
+      b.bridge.perpendicularity < 0.0001 &&
+      b.bridge.spansRiver === true &&
+      b.bridge.halfSpanAngle > b.bridge.riverHalfWidth + 0.05 &&
+      Math.abs(dot3(b.bridge.axis, b.direction)) < 0.001 &&
+      Math.min(...b.bridge.bankHeights) + 0.001 >=
+        b.groundHeight + b.groundOffset
+    );
+  })(),
+  motherFacesGrassAndSharesBridgeLine: (() => {
+    const b = landById['zhongshan-bridge'];
+    const m = landById['yellow-river-mother'];
+    const angle = Math.acos(Math.min(1, Math.max(-1, dot3(b.direction, m.direction))));
+    return (
+      m.faceAwayFromRiverDot > 0.999 &&
+      m.desertMask < 0.05 &&
+      m.riverEdgeGap > 0.05 &&
+      Math.abs(dot3(m.direction, b.bridge.axis) - Math.sin(angle)) < 0.002
+    );
+  })(),
+  whitePagodaHighlandAcrossRiver: (() => {
+    const b = landById['zhongshan-bridge'];
+    const m = landById['yellow-river-mother'];
+    const w = landById['white-pagoda-hill'];
+    return (
+      w.desertMask < 0.05 &&
+      w.groundHeight > b.groundHeight + 0.02 &&
+      dot3(m.direction, b.bridge.axis) > 0.05 &&
+      dot3(w.direction, b.bridge.axis) < -0.05 &&
+      w.nearestTreeAngle > w.footprintAngle + 0.04
+    );
+  })(),
+  landmarksGroundedAndUpright:
+    land.entries.every(
+      (entry) =>
+        entry.baseGap <= 0 &&
+        entry.baseGap >= -0.015 &&
+        Math.abs(entry.uprightDot - 1) < 0.0001,
+    ),
+  landmarksSizedBetweenTreesAndHills:
+    land.entries.every((entry) => {
+      const maxSize = Math.max(...entry.size);
+      return maxSize >= 0.33 && maxSize <= 0.55;
+    }),
+  landmarkSpacingAndTreeClearance:
+    land.minimumPairClearance > 0.01 &&
+    land.minTreeClearance > 0.01 &&
+    land.separations.every((pair) => pair.clearance > 0) &&
+    land.entries.every((entry) => entry.treeClearance === null || entry.treeClearance > 0),
+  landmarkGeometryOptimized:
+    land.totalTrianglesBefore > 500000 &&
+    land.totalTrianglesAfter < land.totalTrianglesBefore * 0.25 &&
+    land.entries.every((entry) => entry.trianglesAfter <= 17000) &&
+    ['mogao-caves', 'jiayuguan-pass', 'gansu-museum'].every(
+      (id) => landById[id].mergeMode === 'merged',
+    ) &&
+    results.renderInfo.render.calls <= 30,
+  landmarkMobileBudget:
+    results.mobileLandmarks.ready === true &&
+    results.mobileLandmarks.loaded === 10 &&
+    results.mobileLandmarks.glbCount === 10 &&
+    results.mobileLandmarks.errors.length === 0 &&
+    results.mobileLandmarks.totalTrianglesAfter < land.totalTrianglesAfter * 0.8 &&
+    results.mobileLandmarks.totalTrianglesAfter > land.totalTrianglesAfter * 0.5,
+  landmarkAllViewportsReady:
+    Object.values(results.viewports).every(
+      (viewport) => viewport.landmarkReady === true && viewport.landmarksLoaded === 10,
+    ),
   followsOrdered: ['sky','far','mid','near'].every((k,i,arr) => i===0 || results.drag.layerRatios[k].yaw > results.drag.layerRatios[arr[i-1]].yaw),
   followsMatchParams: ['sky','far','mid','near'].every(k => Math.abs(results.drag.layerRatios[k].yaw - exp.follow[({sky:'sky',far:'farCloud',mid:'midCloud',near:'nearCloud'})[k]]) < 0.002),
   dragReturns: results.returnSequence.every((s,i,a) => i===0 || Math.abs(s.yaw) <= Math.abs(a[i-1].yaw) + 0.002),

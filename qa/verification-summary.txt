@@ -41,6 +41,17 @@
     "treeCrownsClusteredAndLeafy": true,
     "windParametersAndDriver": true,
     "warmDuskLighting": true,
+    "landmarksAllLoadedFromGLB": true,
+    "landmarkZonesMatchEcology": true,
+    "bridgeCrossesPerpendicularToRiver": true,
+    "motherFacesGrassAndSharesBridgeLine": true,
+    "whitePagodaHighlandAcrossRiver": true,
+    "landmarksGroundedAndUpright": true,
+    "landmarksSizedBetweenTreesAndHills": true,
+    "landmarkSpacingAndTreeClearance": true,
+    "landmarkGeometryOptimized": true,
+    "landmarkMobileBudget": true,
+    "landmarkAllViewportsReady": true,
     "followsOrdered": true,
     "followsMatchParams": true,
     "dragReturns": true,
@@ -64,8 +75,8 @@
     "threshold": -0.017775515094399452
   },
   "render": {
-    "calls": 17,
-    "triangles": 440296,
+    "calls": 22,
+    "triangles": 501432,
     "pixelRatio": 1
   },
   "cloudCounts": {
@@ -265,17 +276,17 @@
   "inertia": {
     "dragAngle": 0.640059236173343,
     "releaseVelocity": {
-      "x": 0.09480023609919885,
-      "y": 0.037104495464211365
+      "x": 0.08223001456732285,
+      "y": 0.03261513291011388
     },
     "extraAfter60ms": 0,
-    "extraAfter960ms": 0.03822330032786117,
-    "extraAfter4160ms": 0.0016880645869891437,
+    "extraAfter960ms": 0.033214272835231214,
+    "extraAfter4160ms": 0.0012444233877235554,
     "finalVelocity": {
-      "x": 0.004186109991658971,
-      "y": 0.0016384294553409107
+      "x": 0.004135136654334284,
+      "y": 0.0016401314324488898
     },
-    "finalViewYaw": -0.13797000109962027
+    "finalViewYaw": -0.14580887500205383
   },
   "returnSeq": [
     {
@@ -294,43 +305,43 @@
     },
     {
       "waitMs": 900,
-      "yaw": -0.5294,
-      "pitch": 0.1891,
-      "targetYaw": -0.4886,
-      "targetPitch": 0.1745
+      "yaw": -0.5593,
+      "pitch": 0.1998,
+      "targetYaw": -0.524,
+      "targetPitch": 0.1872
     },
     {
       "waitMs": 1200,
-      "yaw": -0.4671,
-      "pitch": 0.1668,
-      "targetYaw": -0.4248,
-      "targetPitch": 0.1517
+      "yaw": -0.4982,
+      "pitch": 0.1779,
+      "targetYaw": -0.4556,
+      "targetPitch": 0.1627
     },
     {
       "waitMs": 1600,
-      "yaw": -0.3813,
-      "pitch": 0.1362,
-      "targetYaw": -0.3443,
-      "targetPitch": 0.123
+      "yaw": -0.4371,
+      "pitch": 0.1561,
+      "targetYaw": -0.3961,
+      "targetPitch": 0.1414
     },
     {
       "waitMs": 2200,
-      "yaw": -0.2887,
-      "pitch": 0.1031,
-      "targetYaw": -0.2602,
-      "targetPitch": 0.0929
+      "yaw": -0.3319,
+      "pitch": 0.1185,
+      "targetYaw": -0.2993,
+      "targetPitch": 0.1069
     }
   ],
   "mobile": {
     "touchView": {
-      "yaw": -0.35661333663671163,
-      "pitch": 0.13373000123876685,
+      "yaw": -0.3885706382302933,
+      "pitch": 0.14571398933635998,
       "targetYaw": -0.4113744075829384,
       "targetPitch": 0.1542654028436019
     },
     "touchPlanetAngle": 0.439340264677254,
     "pinch": {
-      "zoom": 0.753,
+      "zoom": 0.798,
       "targetZoom": 0.722
     },
     "compact": true

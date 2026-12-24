@@ -14,6 +14,7 @@ import {
   desertMask,
 } from './terrain.js';
 import { createCharacterNavigation } from './character.js';
+import { createLandmarks } from './landmarks.js';
 
 /* ================================================================== */
 /* 基础设置                                                             */
@@ -2408,6 +2409,20 @@ const characterNavigation = createCharacterNavigation({
 });
 
 /* ================================================================== */
+/* 地标：配置驱动的球面落位（异步加载，不参与点击详情）                   */
+/* ================================================================== */
+
+const landmarkSystem = createLandmarks({
+  planetRoot,
+  planetRadius: PLANET_RADIUS,
+  terrainHeightAt,
+  riverField,
+  desertField,
+  treeSamples,
+  compact,
+});
+
+/* ================================================================== */
 /* 交互：拖动自由旋转星球（带惯性）；视角视差、阻尼回弹、滚轮与双指缩放          */
 /* ================================================================== */
 
@@ -3094,11 +3109,18 @@ const debug = {
     grassMaterial.needsUpdate = true;
     return grassMaterial.depthWrite;
   },
+  setSurfaceCloudsVisible(visible) {
+    surfaceCloudMesh.visible = Boolean(visible);
+    return surfaceCloudMesh.visible;
+  },
   getCloudClearanceAudit() {
     return cloudClearanceAudit();
   },
   getCharacterState() {
     return characterNavigation.getState();
+  },
+  getLandmarksState() {
+    return landmarkSystem.getState();
   },
   getCharacterScreenPoint(direction) {
     const d = new THREE.Vector3(direction[0], direction[1], direction[2]).normalize();
