@@ -115,6 +115,15 @@ const readState = () => cdp.evaluate(`({
 const angleBetween = (a, b) => 2 * Math.acos(Math.min(1, Math.abs(a.reduce((s,v,i)=>s+v*b[i],0))));
 const directionAngle = (a, b) =>
   Math.acos(Math.min(1, Math.max(-1, a.reduce((s,v,i)=>s+v*b[i],0))));
+const waitSimSeconds = async (seconds) => {
+  const start = await cdp.evaluate('window.__planetDebug.getState().elapsedTime');
+  const target = start + seconds;
+  for (;;) {
+    await sleep(160);
+    const now = await cdp.evaluate('window.__planetDebug.getState().elapsedTime');
+    if (now >= target) return now;
+  }
+};
 const drain = async (label, dx, dy, steps = 12, stepMs = 28, settleMs = 220) => {
   const x0 = 720, y0 = 450;
   await cdp.send('Input.dispatchMouseEvent', { type:'mouseMoved', x:x0, y:y0, button:'none', buttons:0 });
@@ -131,6 +140,8 @@ await cdp.setViewport(1440, 900, { mobile:false, dpr:1 });
 await cdp.send('Emulation.setEmulatedMedia', { features:[{ name:'prefers-reduced-motion', value:'no-preference' }] });
 await cdp.reload(); clearErrors(); await waitCharacter(); await sleep(450);
 const d0 = await readState();
+results.vegetationInitial = await cdp.evaluate('window.__planetDebug.getVegetationState()');
+results.lighting = await cdp.evaluate('window.__planetDebug.getLightState()');
 results.cloudAdjustments = {
   sizeScales: { ...d0.config.params.cloudSizeScale },
   densityScales: { ...d0.config.params.cloudDensityScale },
@@ -195,6 +206,18 @@ results.restStability = {
   quaternionDelta: angleBetween(d0.state.quaternion, dRest.state.quaternion),
   angularVelocity: dRest.state.angularVelocity,
 };
+results.vegetationWindLater = await cdp.evaluate('window.__planetDebug.getVegetationState()');
+results.vegetationLod = await cdp.evaluate(`(()=>{
+  const d = window.__planetDebug;
+  d.setZoom(0.55);
+  const near = d.getVegetationState().grass.visibleAtCurrentZoom;
+  d.setZoom(1);
+  const middle = d.getVegetationState().grass.visibleAtCurrentZoom;
+  d.setZoom(1.22);
+  const far = d.getVegetationState().grass.visibleAtCurrentZoom;
+  d.setZoom(1);
+  return { near, middle, far };
+})()`);
 
 // drag & hold
 await drain('view', 140, 50);
@@ -242,7 +265,7 @@ await sleep(140);
   const beforeRelease = (await readState()).state;
   await cdp.send('Input.dispatchMouseEvent', { type:'mouseReleased', x:x0+dx, y:y0+dy, button:'left', buttons:0, clickCount:1 });
   await sleep(60); const i0 = (await readState()).state;
-  await sleep(900); const i1 = (await readState()).state;
+  await waitSimSeconds(0.9); const i1 = (await readState()).state;
   await sleep(3200); const i2 = (await readState()).state;
   results.inertia = {
     dragAngle: angleBetween(d0.state.quaternion, beforeRelease.quaternion),
@@ -332,9 +355,9 @@ await sleep(160);
 
 // clouds & particles still drift at rest (world + surface)
 const cA = await readState();
-await sleep(900);
+await waitSimSeconds(0.9);
 const cB = await readState();
-await sleep(900);
+await waitSimSeconds(0.9);
 const cC = await readState();
 results.restDrift = {
   world: cB.clouds.slice(0, 4).map((c,i) => +(c.x - cA.clouds[i].x).toFixed(3)),
@@ -514,6 +537,7 @@ results.mobileErrors = errors();
 results.viewports = {};
 for (const cfg of [
   {name:'fullhd', w:1920, h:1080, mobile:false, dpr:1, shot:true},
+  {name:'retina', w:1440, h:900, mobile:false, dpr:2, shot:false},
   {name:'tablet', w:768, h:1024, mobile:true, dpr:2, shot:false},
   {name:'landscape', w:844, h:390, mobile:true, dpr:2, shot:false},
   {name:'small', w:360, h:640, mobile:true, dpr:2, shot:false},
@@ -549,6 +573,8 @@ await cdp.reload(); await waitCharacter(); await sleep(300);
 
 /* ---------- summary ---------- */
 const exp = results.renderInfo.config.params;
+const v0 = results.vegetationInitial;
+const v1 = results.vegetationWindLater;
 const checks = {
   skySphereBackSide: results.renderInfo.config.skyDomeSide === 1,
   noFlatBackground: results.dom.skyDiv === false && results.dom.stageBackgroundImage === 'none' && results.dom.bodyBackgroundImage === 'none',
@@ -727,6 +753,60 @@ const checks = {
     results.characterCleared.routeStartDir === null &&
     results.characterCleared.hasRing === false &&
     results.characterCleared.flagVisible === false,
+  grassInstancedClustered:
+    v0.grass.instanced === true &&
+    v0.grass.meshCount === 1 &&
+    v0.grass.bladeCount >= v0.grass.bladeTarget - 2 &&
+    v0.grass.bladeCount <= v0.grass.bladeTarget &&
+    v0.grass.clusterSizeMin >= v0.grass.configuredClusterSize.min &&
+    v0.grass.clusterSizeMax <= v0.grass.configuredClusterSize.max &&
+    v0.grass.clusterSizeMin === 3 &&
+    v0.grass.clusterSizeMax === 6 &&
+    v0.grass.bladeTriangles === 3 &&
+    v0.grass.bladeVertices === 5 &&
+    v0.grass.clusterCount > 500,
+  grassBladeShapeGroundedAligned:
+    v0.grass.heightRange[1] / v0.grass.heightRange[0] > 1.8 &&
+    v0.grass.widthRange[1] / v0.grass.widthRange[0] > 1.3 &&
+    Math.abs(v0.grass.baseGapRange[0]) < 0.002 &&
+    Math.abs(v0.grass.baseGapRange[1]) < 0.002 &&
+    v0.grass.minNormalAlignment > 0.98 &&
+    v0.grass.hasWindPhase === true &&
+    v0.grass.hasLodRank === true &&
+    v0.grass.hasCustomDepth === true,
+  grassDistanceLod:
+    results.vegetationLod.near > results.vegetationLod.middle &&
+    results.vegetationLod.middle > results.vegetationLod.far &&
+    results.vegetationLod.near > v0.grass.bladeCount * 0.85 &&
+    results.vegetationLod.far < v0.grass.bladeCount * 0.2,
+  treeCrownsClusteredAndLeafy:
+    v0.trees.instances === 140 &&
+    v0.trees.trunks === 140 &&
+    v0.trees.crownClusters === v0.trees.expectedClusters &&
+    v0.trees.leafCards === v0.trees.expectedLeafCards &&
+    v0.trees.leafCardsPerCluster === 4 &&
+    Object.values(v0.trees.clusterCounts).every((n) => n >= 6 && n <= 12) &&
+    v0.trees.hasTreeWindAttributes === true &&
+    v0.trees.hasCustomDepth === true,
+  windParametersAndDriver:
+    v0.wind.strength > 0 &&
+    v0.wind.gustPeriod >= 3 && v0.wind.gustPeriod <= 5 &&
+    v0.wind.treeGustPeriod >= 4 && v0.wind.treeGustPeriod <= 8 &&
+    v0.wind.treeGustPeriod > v0.wind.gustPeriod &&
+    v0.wind.flutterPeriod >= 0.3 && v0.wind.flutterPeriod <= 0.8 &&
+    v0.wind.directionSpeed > 0 &&
+    v1.wind.time > v0.wind.time &&
+    v1.wind.directionAngle !== v0.wind.directionAngle &&
+    v1.wind.shadowRefreshCount > v0.wind.shadowRefreshCount &&
+    v0.wind.shadowMapSize === 2048 &&
+    v0.wind.shadowMapAutoUpdate === false,
+  warmDuskLighting:
+    results.lighting.sun.elevationDeg < 45 &&
+    results.lighting.sun.intensity > 2 &&
+    results.lighting.hemisphere.intensity > 1 &&
+    results.lighting.hemisphere.groundColor === '#ffe2b5' &&
+    results.lighting.shadow.mapSize === 2048 &&
+    results.lighting.shadow.intensity === 0.7,
   followsOrdered: ['sky','far','mid','near'].every((k,i,arr) => i===0 || results.drag.layerRatios[k].yaw > results.drag.layerRatios[arr[i-1]].yaw),
   followsMatchParams: ['sky','far','mid','near'].every(k => Math.abs(results.drag.layerRatios[k].yaw - exp.follow[({sky:'sky',far:'farCloud',mid:'midCloud',near:'nearCloud'})[k]]) < 0.002),
   dragReturns: results.returnSequence.every((s,i,a) => i===0 || Math.abs(s.yaw) <= Math.abs(a[i-1].yaw) + 0.002),
@@ -739,6 +819,9 @@ const checks = {
   noVisibleText: results.dom.bodyText === '' && results.dom.visibleTextNodes === 0,
   localResourcesOnly: results.resourceOrigins.length === 1 && results.resourceOrigins[0] === 'http://127.0.0.1:4173',
   noViewportOverflow: results.mobile.overflow.sw === 390 && results.mobile.overflow.sh === 844 && Object.values(results.viewports).every(v=>v.overflow.sw===v.overflow.iw && v.overflow.sh===v.overflow.ih),
+  pixelRatioCappedAt15:
+    Object.values(results.viewports).every((v) => v.pixelRatio <= 1.5) &&
+    results.viewports.retina.pixelRatio > 1.4,
 };
 results.checks = checks;
 await writeFile('qa/verification-results.json', JSON.stringify(results,null,2));

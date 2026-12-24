@@ -61,6 +61,25 @@ const TUNING = {
   fogColor: '#d7ecfa',
   minZoom: 0.55,
   maxZoom: 1.22,
+  // 草地：桌面基准实例数在手机端乘 compactGrassFactor；卡顿优先降低 grassBladeCount。
+  grassBladeCount: 11000,
+  compactGrassFactor: 0.48,
+  grassClusterSize: { min: 3, max: 6 },
+  grassBaseHeight: 0.105,
+  grassBladeWidth: 0.026,
+  grassLodNear: 17.0, // 相机距离小于此值时草叶 100% 显示
+  grassLodFar: 22.0, // 相机距离大于此值时草叶完全淡出
+  // 树木：每棵树的叶簇数与每个叶簇的独立叶片数。
+  treeCount: 140,
+  compactTreeFactor: 0.84,
+  treeClusterCount: { round: 9, pine: 8, slender: 7 },
+  leafCardsPerCluster: 4,
+  // 风：同时作用于草叶、树冠、叶片及它们对应的阴影。
+  windStrength: 1.0, // 整体风力度：同时缩放草叶与树木的摆幅
+  windGustPeriod: 4.2, // 草叶低频阵风周期（秒）；整棵树 / 叶簇分别改用 6.2s / 4.9s（×0.68 / ×0.86 频率）
+  windFlutterPeriod: 0.52, // 高频颤动周期（秒），草尖细颤与叶片轻抖
+  windDirectionSpeed: 0.12, // 风向缓慢旋转角速度（rad/s）
+  windDirection: 0.85, // 初始风向角（rad，在球面局部切平面内）
   skyRadius: 92,
   starRadius: 68,
 };
@@ -78,6 +97,7 @@ const TREE_SIZE = 0.46;
 const UP = new THREE.Vector3(0, 1, 0);
 const X_AXIS = new THREE.Vector3(1, 0, 0);
 const Y_AXIS = new THREE.Vector3(0, 1, 0);
+const Z_AXIS = new THREE.Vector3(0, 0, 1);
 const IDENTITY_Q = new THREE.Quaternion();
 
 const rng = createRng(0x5eed1a7e);
@@ -904,12 +924,13 @@ function updateRiverSplashes(time) {
 updateRiverSplashes(0);
 
 /* ================================================================== */
-/* 树木：圆冠树、松树、细长树；全部通过实例化渲染，根部落在地表法线上         */
+/* 树木：低面数树干 + 多个圆润叶簇 + 独立叶片薄片，实例化渲染并随风摆动        */
 /* ================================================================== */
 
-const blobGeometry = new THREE.IcosahedronGeometry(1, 2);
-const trunkGeometry = new THREE.CylinderGeometry(0.58, 1, 1, 7, 1);
-const pineGeometry = new THREE.ConeGeometry(1, 1, 10, 1, false);
+const crownGeometry = new THREE.IcosahedronGeometry(1, 1);
+const trunkGeometry = new THREE.CylinderGeometry(0.58, 1, 1, 7, 3);
+const leafGeometry = new THREE.CircleGeometry(1, 5);
+leafGeometry.rotateX(-Math.PI / 2);
 
 const trunkMaterial = new THREE.MeshStandardMaterial({
   color: 0xffffff,
@@ -917,24 +938,158 @@ const trunkMaterial = new THREE.MeshStandardMaterial({
   metalness: 0,
   fog: false,
 });
-const roundMaterial = new THREE.MeshStandardMaterial({
+const crownMaterial = new THREE.MeshStandardMaterial({
   color: 0xffffff,
-  roughness: 0.87,
+  roughness: 0.88,
   metalness: 0,
   fog: false,
+  flatShading: true,
 });
-const slenderMaterial = new THREE.MeshStandardMaterial({
+const leafMaterial = new THREE.MeshStandardMaterial({
   color: 0xffffff,
-  roughness: 0.87,
+  roughness: 0.84,
   metalness: 0,
   fog: false,
+  side: THREE.DoubleSide,
 });
-const pineMaterial = new THREE.MeshStandardMaterial({
-  color: 0xffffff,
-  roughness: 0.89,
-  metalness: 0,
-  fog: false,
-});
+
+/* 风的全套 uniform 共用同一份对象引用，草、树、叶和深度阴影保持完全同步。 */
+const windUniforms = {
+  uWindTime: { value: 0 },
+  uWindDir: {
+    value: new THREE.Vector3(
+      Math.cos(TUNING.windDirection),
+      0,
+      Math.sin(TUNING.windDirection),
+    ),
+  },
+  uWindStrength: { value: TUNING.windStrength * (reduceMotion ? 0.35 : 1) },
+  uWindGustFreq: { value: TAU / TUNING.windGustPeriod },
+  uWindFlutterFreq: { value: TAU / TUNING.windFlutterPeriod },
+  uGrassLodNear: { value: TUNING.grassLodNear },
+  uGrassLodFar: { value: TUNING.grassLodFar },
+};
+
+const WIND_UNIFORMS_GLSL = [
+  'uniform float uWindTime;',
+  'uniform vec3 uWindDir;',
+  'uniform float uWindStrength;',
+  'uniform float uWindGustFreq;',
+  'uniform float uWindFlutterFreq;',
+].join('\n');
+
+const WIND_AXES_GLSL = [
+  '#ifdef USE_INSTANCING',
+  '  vec3 wWind = normalize(uWindDir);',
+  '  vec3 wNormal = normalize(instanceMatrix[1].xyz);',
+  '  vec3 wAxisX = normalize(instanceMatrix[0].xyz);',
+  '  vec3 wAxisZ = normalize(instanceMatrix[2].xyz);',
+  '  float wSpatial = dot(instanceMatrix[3].xyz, wWind) * 1.8;',
+  '  float wScaleX = max(0.00001, length(instanceMatrix[0].xyz));',
+  '  float wScaleZ = max(0.00001, length(instanceMatrix[2].xyz));',
+].join('\n');
+
+const WIND_APPLY_GLSL = [
+  '  transformed.x += dot(wDir, wAxisX) * wAmount / wScaleX;',
+  '  transformed.z += dot(wDir, wAxisZ) * wAmount / wScaleZ;',
+  '#endif',
+].join('\n');
+
+function installWind(material, kind, isDepth = false) {
+  material.onBeforeCompile = (shader) => {
+    Object.assign(shader.uniforms, windUniforms);
+    let decls = WIND_UNIFORMS_GLSL;
+    let body = WIND_AXES_GLSL;
+
+    if (kind === 'grass') {
+      decls += [
+        '\nuniform float uGrassLodNear;',
+        'uniform float uGrassLodFar;',
+        'attribute float aWindPhase;',
+        'attribute float aLodRank;',
+      ].join('\n');
+      body += [
+        '\n  vec3 wDir = wWind - wNormal * dot(wWind, wNormal);',
+        '  float wDirLen = length(wDir);',
+        '  wDir = wDirLen > 0.00001 ? wDir / wDirLen : vec3(0.0);',
+        '  float wGust = sin(uWindTime * uWindGustFreq - wSpatial + aWindPhase);',
+        '  float wFlutter = sin(uWindTime * uWindFlutterFreq + wSpatial * 2.7 + aWindPhase * 1.7);',
+        '  float wTip = pow(clamp(position.y, 0.0, 1.0), 1.45);',
+        '  float wHeight = length(instanceMatrix[1].xyz);',
+        '  float wAmount = uWindStrength * wHeight * wTip * (wGust * 0.22 + wFlutter * 0.055);',
+        '  vec3 wWorldCenter = (modelMatrix * vec4(instanceMatrix[3].xyz, 1.0)).xyz;',
+        '  float wDistance = distance(wWorldCenter, cameraPosition);',
+        '  float wLod = 1.0 - smoothstep(uGrassLodNear, uGrassLodFar, wDistance);',
+        '  float wPresence = smoothstep(aLodRank - 0.11, aLodRank + 0.11, wLod);',
+        '  transformed *= wPresence;',
+        '  wAmount *= wPresence;',
+        WIND_APPLY_GLSL,
+      ].join('\n');
+    } else if (kind === 'trunk') {
+      decls += '\nattribute float aTreePhase;\nattribute float aWindTreeAmp;';
+      body += [
+        '\n  vec3 wDir = wWind - wNormal * dot(wWind, wNormal);',
+        '  float wDirLen = length(wDir);',
+        '  wDir = wDirLen > 0.00001 ? wDir / wDirLen : vec3(0.0);',
+        '  float wGust = sin(uWindTime * (uWindGustFreq * 0.68) - wSpatial * 0.6 + aTreePhase);',
+        '  float wHeight = pow(clamp(position.y + 0.5, 0.0, 1.0), 1.6);',
+        '  float wAmount = uWindStrength * aWindTreeAmp * wHeight * wGust;',
+        WIND_APPLY_GLSL,
+      ].join('\n');
+    } else if (kind === 'crown') {
+      decls += [
+        '\nattribute float aTreePhase;',
+        'attribute float aClusterPhase;',
+        'attribute float aWindTreeAmp;',
+        'attribute float aWindClusterAmp;',
+      ].join('\n');
+      body += [
+        '\n  vec3 wDir = wWind;',
+        '  float wTreeGust = sin(uWindTime * (uWindGustFreq * 0.68) - wSpatial * 0.6 + aTreePhase);',
+        '  float wClusterGust = sin(uWindTime * (uWindGustFreq * 0.86) - wSpatial * 1.5 + aClusterPhase);',
+        '  float wAmount = uWindStrength * (aWindTreeAmp * wTreeGust + aWindClusterAmp * wClusterGust);',
+        WIND_APPLY_GLSL,
+      ].join('\n');
+    } else if (kind === 'leaf') {
+      decls += [
+        '\nattribute float aTreePhase;',
+        'attribute float aClusterPhase;',
+        'attribute float aWindPhase;',
+        'attribute float aWindTreeAmp;',
+        'attribute float aWindClusterAmp;',
+        'attribute float aWindFlutterAmp;',
+      ].join('\n');
+      body += [
+        '\n  vec3 wDir = wWind;',
+        '  float wTreeGust = sin(uWindTime * (uWindGustFreq * 0.68) - wSpatial * 0.6 + aTreePhase);',
+        '  float wClusterGust = sin(uWindTime * (uWindGustFreq * 0.86) - wSpatial * 1.5 + aClusterPhase);',
+        '  float wFlutter = sin(uWindTime * uWindFlutterFreq + wSpatial * 3.2 + aWindPhase * 1.6);',
+        '  float wAmount = uWindStrength * (aWindTreeAmp * wTreeGust + aWindClusterAmp * wClusterGust + aWindFlutterAmp * wFlutter);',
+        '  float wTwist = sin(uWindTime * uWindFlutterFreq * 1.08 + aWindPhase * 2.1 + wSpatial * 1.7) * 0.28 * uWindStrength;',
+        '  float wTwistC = cos(wTwist);',
+        '  float wTwistS = sin(wTwist);',
+        '  transformed.xz = mat2(wTwistC, wTwistS, -wTwistS, wTwistC) * transformed.xz;',
+        WIND_APPLY_GLSL,
+      ].join('\n');
+    }
+
+    shader.vertexShader = shader.vertexShader
+      .replace('#include <common>', `#include <common>\n${decls}`)
+      .replace('#include <begin_vertex>', `#include <begin_vertex>\n${body}`);
+  };
+  material.customProgramCacheKey = () =>
+    `planet-wind-${kind}-${isDepth ? 'depth' : 'surface'}-v1`;
+  material.needsUpdate = true;
+  return material;
+}
+
+function makeWindDepthMaterial(kind, side = THREE.FrontSide) {
+  return installWind(
+    new THREE.MeshDepthMaterial({ depthPacking: THREE.RGBADepthPacking, side }),
+    kind,
+    true,
+  );
+}
 
 const ROUND_GREENS = ['#4f9e59', '#5ba75b', '#69b25d', '#78bd61', '#84c566', '#549f64'];
 const ROUND_SUN = ['#a9c964', '#b8cf69', '#c5d36e', '#9fc35d'];
@@ -988,25 +1143,98 @@ function pickCrownColor(type, dryness = 0) {
 
 const treeBatches = {
   trunks: [],
-  round: [],
-  pine: [],
-  slender: [],
+  clusters: [],
+  leaves: [],
 };
 const treeInfo = { round: 0, pine: 0, slender: 0, total: 0 };
 const treeSamples = [];
 
-function pushPuff(batch, anchor, orientation, lx, ly, lz, sx, sy, sz, color) {
-  const position = new THREE.Vector3(lx, ly, lz).applyQuaternion(orientation).add(anchor);
-  const matrix = new THREE.Matrix4().compose(
-    position,
-    orientation,
-    new THREE.Vector3(sx, sy, sz),
+function randomUnitDirection(source = rng) {
+  const y = 1 - 2 * source();
+  const phi = source() * TAU;
+  const ring = Math.sqrt(Math.max(0, 1 - y * y));
+  return new THREE.Vector3(ring * Math.cos(phi), y, ring * Math.sin(phi));
+}
+
+/**
+ * 一簇球状叶冠：自身是全树摆动的跟随者 + 带独立相位的叶簇摆动。
+ * 附近另外散布 3 个左右的独立小叶片，叶片只做小幅高频颤动和扭转。
+ */
+function addCrownCluster(
+  anchor,
+  orientation,
+  localCenter,
+  radius,
+  color,
+  treePhase,
+  treeSwayTip,
+  treeTop,
+) {
+  const center = localCenter.clone().applyQuaternion(orientation).add(anchor);
+  const rotation = new THREE.Quaternion().setFromEuler(
+    new THREE.Euler(rng() * TAU, rng() * TAU, rng() * TAU),
   );
-  batch.push({ matrix, color: color.clone() });
+  const scale = new THREE.Vector3(
+    radius * randRange(0.84, 1.13),
+    radius * randRange(0.86, 1.15),
+    radius * randRange(0.84, 1.13),
+  );
+  const heightFraction = clamp(localCenter.y / Math.max(0.001, treeTop), 0, 1);
+  const treeAmp =
+    treeSwayTip * Math.pow(heightFraction, 1.5) * randRange(0.88, 1.1);
+  const clusterAmp = 0.0061 * (treeSwayTip / 0.012) * randRange(0.72, 1.2);
+  const clusterPhase = rng() * TAU;
+  const clusterColor = color.clone().multiplyScalar(randRange(0.86, 1.08));
+  treeBatches.clusters.push({
+    matrix: new THREE.Matrix4().compose(center, rotation, scale),
+    color: clusterColor,
+    treePhase,
+    clusterPhase,
+    treeAmp,
+    clusterAmp,
+  });
+
+  const leafCount = Math.max(0, Math.floor(TUNING.leafCardsPerCluster));
+  for (let i = 0; i < leafCount; i++) {
+    const dir = randomUnitDirection();
+    const localOffset = new THREE.Vector3(
+      dir.x * scale.x,
+      dir.y * scale.y,
+      dir.z * scale.z,
+    ).applyQuaternion(rotation);
+    const leafPosition = center
+      .clone()
+      .addScaledVector(localOffset, randRange(0.97, 1.08));
+    const leafNormal = dir.clone().applyQuaternion(rotation).normalize();
+    const leafQuat = new THREE.Quaternion()
+      .setFromUnitVectors(UP, leafNormal)
+      .multiply(new THREE.Quaternion().setFromAxisAngle(UP, rng() * TAU));
+    leafQuat.multiply(
+      new THREE.Quaternion().setFromAxisAngle(X_AXIS, (rng() - 0.5) * 0.55),
+    );
+    const leafSize = radius * randRange(0.48, 0.72);
+    const leafScale = new THREE.Vector3(
+      leafSize * randRange(0.72, 0.98),
+      1,
+      leafSize * randRange(0.92, 1.25),
+    );
+    treeBatches.leaves.push({
+      matrix: new THREE.Matrix4().compose(leafPosition, leafQuat, leafScale),
+      color: clusterColor.clone().multiplyScalar(randRange(0.86, 1.08)),
+      treePhase,
+      clusterPhase,
+      windPhase: rng() * TAU,
+      treeAmp,
+      clusterAmp,
+      flutterAmp: radius * randRange(0.055, 0.085),
+    });
+  }
 }
 
 function buildTrees() {
-  const targetCount = compact ? 118 : 140;
+  const targetCount = Math.round(
+    TUNING.treeCount * (compact ? TUNING.compactTreeFactor : 1),
+  );
   const candidates = 1800;
   const minimumAngle = 0.088;
   const minimumDot = Math.cos(minimumAngle);
@@ -1069,6 +1297,7 @@ function buildTrees() {
     const yaw = new THREE.Quaternion().setFromAxisAngle(UP, rng() * TAU);
     const orientation = align.clone().multiply(yaw);
     const anchor = dir.clone().multiplyScalar(PLANET_RADIUS + sample.height);
+    const treePhase = rng() * TAU;
 
     const trunkColor = tintVariation(pickPalette(TRUNK_BROWNS));
     const crownColor = pickCrownColor(type, dryness);
@@ -1077,6 +1306,7 @@ function buildTrees() {
 
     let trunkHeight;
     let trunkRadius;
+    let treeSwayTip;
 
     if (type === 'round') {
       const scale = randRange(0.82, 1.15) * TREE_SIZE;
@@ -1084,84 +1314,63 @@ function buildTrees() {
       trunkRadius = randRange(0.033, 0.043) * scale;
       const crownRadius = randRange(0.17, 0.214) * scale;
       const lift = randRange(0.025, 0.06) * scale;
-
-      pushPuff(
-        treeBatches.round,
-        anchor,
-        orientation,
-        0,
-        trunkHeight + crownRadius * 0.82 + lift,
-        0,
-        crownRadius * 1.06,
-        crownRadius * 0.97,
-        crownRadius * 1.04,
-        crownColor,
-      );
-      pushPuff(
-        treeBatches.round,
-        anchor,
-        orientation,
-        -crownRadius * 0.46,
-        trunkHeight + crownRadius * 0.6 + lift,
-        crownRadius * 0.3,
-        crownRadius * 0.76,
-        crownRadius * 0.7,
-        crownRadius * 0.76,
-        crownColor.clone().multiplyScalar(0.95),
-      );
-      pushPuff(
-        treeBatches.round,
-        anchor,
-        orientation,
-        crownRadius * 0.43,
-        trunkHeight + crownRadius * 0.72 + lift,
-        -crownRadius * 0.28,
-        crownRadius * 0.7,
-        crownRadius * 0.66,
-        crownRadius * 0.72,
-        crownColor.clone().multiplyScalar(1.03),
-      );
-      if (rng() < 0.72) {
-        pushPuff(
-          treeBatches.round,
+      treeSwayTip = 0.012 * (scale / TREE_SIZE);
+      const treeTop = trunkHeight + crownRadius * 2.1 + lift;
+      const clusterCount = clamp(Math.round(TUNING.treeClusterCount.round), 6, 12);
+      for (let i = 0; i < clusterCount; i++) {
+        const t = clusterCount > 1 ? i / (clusterCount - 1) : 0;
+        const dirY = 1 - 2 * t;
+        const ring = Math.sqrt(Math.max(0, 1 - dirY * dirY));
+        const phi = i * 2.399963229728653 + rng() * 1.25;
+        const distance = crownRadius * (i === 0 ? 0.08 : randRange(0.34, 0.61));
+        const localCenter = new THREE.Vector3(
+          Math.cos(phi) * ring * distance + (rng() - 0.5) * crownRadius * 0.1,
+          trunkHeight + crownRadius * 0.82 + lift + dirY * distance * 0.86,
+          Math.sin(phi) * ring * distance + (rng() - 0.5) * crownRadius * 0.1,
+        );
+        const radius = crownRadius * (i === 0 ? 0.66 : randRange(0.38, 0.54));
+        const tint = randRange(0.9, 1.06) * (1 + (dirY + 1) * 0.025);
+        addCrownCluster(
           anchor,
           orientation,
-          crownRadius * 0.06,
-          trunkHeight + crownRadius * 1.3 + lift,
-          -crownRadius * 0.08,
-          crownRadius * 0.58,
-          crownRadius * 0.52,
-          crownRadius * 0.56,
-          crownColor.clone().multiplyScalar(1.06),
+          localCenter,
+          radius,
+          crownColor.clone().multiplyScalar(tint),
+          treePhase,
+          treeSwayTip,
+          treeTop,
         );
       }
     } else if (type === 'pine') {
       const scale = randRange(0.8, 1.04) * TREE_SIZE;
       trunkHeight = randRange(0.21, 0.27) * scale;
       trunkRadius = randRange(0.03, 0.038) * scale;
-
-      const tiers = [
-        [0.21, 0.285, 0.128],
-        [0.156, 0.265, 0.302],
-        [0.106, 0.23, 0.453],
-      ];
-      const tierTint = [0.95, 1.015, 1.06];
-      for (let k = 0; k < tiers.length; k++) {
-        const [radius, height, center] = tiers[k];
-        const tierYaw = rng() * 0.85;
-        const tierQuat = align
-          .clone()
-          .multiply(new THREE.Quaternion().setFromAxisAngle(UP, k * 1.63 + tierYaw));
-        const tierCenter = anchor.clone().addScaledVector(dir, trunkHeight + center * scale);
-        const tierMatrix = new THREE.Matrix4().compose(
-          tierCenter,
-          tierQuat,
-          new THREE.Vector3(radius * scale, height * scale, radius * scale),
+      const crownHeight = randRange(0.3, 0.38) * scale;
+      const baseRadius = randRange(0.235, 0.285) * scale;
+      treeSwayTip = 0.012 * (scale / TREE_SIZE);
+      const treeTop = trunkHeight + crownHeight;
+      const clusterCount = clamp(Math.round(TUNING.treeClusterCount.pine), 6, 12);
+      for (let i = 0; i < clusterCount; i++) {
+        const t = clusterCount > 1 ? i / (clusterCount - 1) : 0;
+        const layerRadius = baseRadius * (1 - 0.62 * t) * randRange(0.82, 1.08);
+        const radial = layerRadius * randRange(0.3, 0.75);
+        const phi = i * 2.399963229728653 + rng() * 1.3;
+        const localCenter = new THREE.Vector3(
+          Math.cos(phi) * radial,
+          trunkHeight + crownHeight * (0.1 + 0.85 * t) + (rng() - 0.5) * crownHeight * 0.05,
+          Math.sin(phi) * radial,
         );
-        treeBatches.pine.push({
-          matrix: tierMatrix,
-          color: crownColor.clone().multiplyScalar(tierTint[k]),
-        });
+        const radius = baseRadius * (0.33 - 0.12 * t) * randRange(0.84, 1.12);
+        addCrownCluster(
+          anchor,
+          orientation,
+          localCenter,
+          radius,
+          crownColor.clone().multiplyScalar(randRange(0.88, 1.05) * (0.95 + 0.1 * t)),
+          treePhase,
+          treeSwayTip,
+          treeTop,
+        );
       }
     } else {
       const scale = randRange(0.82, 1.08) * TREE_SIZE;
@@ -1169,43 +1378,31 @@ function buildTrees() {
       trunkRadius = randRange(0.026, 0.035) * scale;
       const crownRadius = randRange(0.112, 0.138) * scale;
       const crownHeight = randRange(0.24, 0.3) * scale;
-
-      pushPuff(
-        treeBatches.slender,
-        anchor,
-        orientation,
-        0,
-        trunkHeight + crownHeight * 0.72,
-        0,
-        crownRadius,
-        crownHeight,
-        crownRadius,
-        crownColor,
-      );
-      pushPuff(
-        treeBatches.slender,
-        anchor,
-        orientation,
-        0,
-        trunkHeight + crownHeight * 0.26,
-        0,
-        crownRadius * 1.06,
-        crownHeight * 0.58,
-        crownRadius * 1.02,
-        crownColor.clone().multiplyScalar(0.95),
-      );
-      pushPuff(
-        treeBatches.slender,
-        anchor,
-        orientation,
-        0,
-        trunkHeight + crownHeight * 1.25,
-        0,
-        crownRadius * 0.62,
-        crownHeight * 0.48,
-        crownRadius * 0.6,
-        crownColor.clone().multiplyScalar(1.05),
-      );
+      treeSwayTip = 0.012 * (scale / TREE_SIZE);
+      const treeTop = trunkHeight + crownHeight;
+      const clusterCount = clamp(Math.round(TUNING.treeClusterCount.slender), 6, 12);
+      for (let i = 0; i < clusterCount; i++) {
+        const t = clusterCount > 1 ? i / (clusterCount - 1) : 0;
+        const phi = i * 2.399963229728653 + rng() * 1.3;
+        const radial = crownRadius * randRange(0.24, 0.52) * (1 - 0.48 * t);
+        const localCenter = new THREE.Vector3(
+          Math.cos(phi) * radial,
+          trunkHeight + crownHeight * (0.14 + 0.82 * t),
+          Math.sin(phi) * radial,
+        );
+        const radius =
+          crownRadius * (0.44 - 0.12 * t) * randRange(0.82, 1.15);
+        addCrownCluster(
+          anchor,
+          orientation,
+          localCenter,
+          radius,
+          crownColor.clone().multiplyScalar(randRange(0.9, 1.08)),
+          treePhase,
+          treeSwayTip,
+          treeTop,
+        );
+      }
     }
 
     const trunkTotalHeight = trunkHeight + 0.06;
@@ -1219,6 +1416,8 @@ function buildTrees() {
         new THREE.Vector3(trunkRadius, trunkTotalHeight, trunkRadius),
       ),
       color: trunkColor,
+      treePhase,
+      windTreeAmp: treeSwayTip,
     });
   }
 }
@@ -1243,9 +1442,209 @@ function makeInstancedMesh(geometry, material, items, name) {
 }
 
 const trunkMesh = makeInstancedMesh(trunkGeometry, trunkMaterial, treeBatches.trunks, 'tree-trunks');
-const roundCrownMesh = makeInstancedMesh(blobGeometry, roundMaterial, treeBatches.round, 'round-crowns');
-const pineCrownMesh = makeInstancedMesh(pineGeometry, pineMaterial, treeBatches.pine, 'pine-crowns');
-const slenderCrownMesh = makeInstancedMesh(blobGeometry, slenderMaterial, treeBatches.slender, 'slender-crowns');
+const crownMesh = makeInstancedMesh(
+  crownGeometry,
+  crownMaterial,
+  treeBatches.clusters,
+  'tree-crown-clusters',
+);
+const leafCardMesh = makeInstancedMesh(
+  leafGeometry,
+  leafMaterial,
+  treeBatches.leaves,
+  'tree-leaf-cards',
+);
+
+function setInstancedFloatAttribute(mesh, name, items, key) {
+  const values = new Float32Array(items.length);
+  for (let i = 0; i < items.length; i++) values[i] = items[i][key];
+  mesh.geometry.setAttribute(name, new THREE.InstancedBufferAttribute(values, 1));
+}
+
+setInstancedFloatAttribute(trunkMesh, 'aTreePhase', treeBatches.trunks, 'treePhase');
+setInstancedFloatAttribute(trunkMesh, 'aWindTreeAmp', treeBatches.trunks, 'windTreeAmp');
+setInstancedFloatAttribute(crownMesh, 'aTreePhase', treeBatches.clusters, 'treePhase');
+setInstancedFloatAttribute(crownMesh, 'aClusterPhase', treeBatches.clusters, 'clusterPhase');
+setInstancedFloatAttribute(crownMesh, 'aWindTreeAmp', treeBatches.clusters, 'treeAmp');
+setInstancedFloatAttribute(crownMesh, 'aWindClusterAmp', treeBatches.clusters, 'clusterAmp');
+setInstancedFloatAttribute(leafCardMesh, 'aTreePhase', treeBatches.leaves, 'treePhase');
+setInstancedFloatAttribute(leafCardMesh, 'aClusterPhase', treeBatches.leaves, 'clusterPhase');
+setInstancedFloatAttribute(leafCardMesh, 'aWindPhase', treeBatches.leaves, 'windPhase');
+setInstancedFloatAttribute(leafCardMesh, 'aWindTreeAmp', treeBatches.leaves, 'treeAmp');
+setInstancedFloatAttribute(leafCardMesh, 'aWindClusterAmp', treeBatches.leaves, 'clusterAmp');
+setInstancedFloatAttribute(leafCardMesh, 'aWindFlutterAmp', treeBatches.leaves, 'flutterAmp');
+
+installWind(trunkMaterial, 'trunk');
+installWind(crownMaterial, 'crown');
+installWind(leafMaterial, 'leaf');
+trunkMesh.customDepthMaterial = makeWindDepthMaterial('trunk');
+crownMesh.customDepthMaterial = makeWindDepthMaterial('crown');
+leafCardMesh.customDepthMaterial = makeWindDepthMaterial('leaf', THREE.DoubleSide);
+
+/* ================================================================== */
+/* 草地：低面数锥形草叶，InstancedMesh + 顶点着色器风摆 + 距离 LOD              */
+/* ================================================================== */
+
+const grassRng = createRng(0x6a55c0de);
+
+function createGrassBladeGeometry() {
+  const geometry = new THREE.BufferGeometry();
+  const positions = new Float32Array([
+    -0.5, 0, 0,
+    0.5, 0, 0,
+    -0.33, 0.46, 0.05,
+    0.33, 0.46, 0.05,
+    0, 1, 0.115,
+  ]);
+  const colors = new Float32Array([
+    0.79, 0.83, 0.66,
+    0.79, 0.83, 0.66,
+    0.95, 0.97, 0.81,
+    0.95, 0.97, 0.81,
+    1.1, 1.1, 0.93,
+  ]);
+  geometry.setAttribute('position', new THREE.BufferAttribute(positions, 3));
+  geometry.setAttribute('color', new THREE.BufferAttribute(colors, 3));
+  geometry.setIndex([0, 1, 2, 1, 3, 2, 2, 3, 4]);
+  geometry.computeVertexNormals();
+  return geometry;
+}
+
+const grassGeometry = createGrassBladeGeometry();
+const grassMaterial = new THREE.MeshLambertMaterial({
+  color: 0xffffff,
+  vertexColors: true,
+  side: THREE.DoubleSide,
+  fog: false,
+  // 草很细密，不写入主颜色深度：让导航虚线/脚印等地面反馈始终在草叶之上可读；
+  // 阴影仍由独立的 customDepthMaterial 正常写入深度贴图。
+  depthWrite: false,
+});
+
+const GRASS_GREEN_PALETTE = ['#78a94c', '#87b651', '#94c058', '#7cab48', '#9ac75d'];
+const GRASS_DRY_PALETTE = ['#caa65a', '#d4b560', '#be9a52', '#dfc06e'];
+const grassGreenColors = GRASS_GREEN_PALETTE.map((hex) => new THREE.Color(hex));
+const grassDryColors = GRASS_DRY_PALETTE.map((hex) => new THREE.Color(hex));
+const grassBladeTarget = Math.round(
+  TUNING.grassBladeCount * (compact ? TUNING.compactGrassFactor : 1),
+);
+const grassItems = [];
+const grassClusterSizes = [];
+const grassClusterMin = Math.max(1, Math.floor(TUNING.grassClusterSize.min));
+const grassClusterMax = Math.max(grassClusterMin, Math.floor(TUNING.grassClusterSize.max));
+
+let grassAttempts = 0;
+const grassAttemptLimit = Math.max(2000, grassBladeTarget * 16);
+while (grassItems.length < grassBladeTarget && grassAttempts < grassAttemptLimit) {
+  if (grassBladeTarget - grassItems.length < grassClusterMin) break;
+  grassAttempts += 1;
+  const center = randomUnitDirection(grassRng);
+  const river = nearestRiver(riverField, center.x, center.y, center.z);
+  if (river.angle < river.halfWidth + 0.032) continue;
+
+  const dryness = desertMask(desertField, center.x, center.y, center.z, 0.032);
+  if (dryness > 0.56) continue;
+  const patch = fbm3(
+    center.x * 3.4 + 2.4,
+    center.y * 3.4 - 1.3,
+    center.z * 3.4 + 6.2,
+    2,
+    823,
+  );
+  const drySparse = 1 - smoothstep(0.04, 0.56, dryness);
+  const patchDensity = 0.5 + 0.5 * smoothstep(-0.16, 0.28, patch);
+  const riverBelt =
+    1 - smoothstep(river.halfWidth + 0.035, river.halfWidth + 0.16, river.angle);
+  const acceptance = drySparse * patchDensity * (1 - 0.4 * riverBelt);
+  if (grassRng() > acceptance) continue;
+
+  const helper = Math.abs(center.y) < 0.92 ? UP : X_AXIS;
+  const tangentA = new THREE.Vector3().crossVectors(center, helper).normalize();
+  const tangentB = new THREE.Vector3().crossVectors(center, tangentA).normalize();
+  const clusterAngle = 0.014 + grassRng() * 0.026;
+  const clusterCount =
+    grassClusterMin +
+    Math.floor(grassRng() * (grassClusterMax - grassClusterMin + 1));
+  const clusterCountCapped = Math.min(
+    clusterCount,
+    grassBladeTarget - grassItems.length,
+  );
+  grassClusterSizes.push(clusterCountCapped);
+
+  const green = grassGreenColors[Math.floor(grassRng() * grassGreenColors.length)];
+  const dry = grassDryColors[Math.floor(grassRng() * grassDryColors.length)];
+  const dryBlend = clamp(
+    smoothstep(0.03, 0.55, dryness) * 0.92 + riverBelt * 0.18,
+    0,
+    1,
+  );
+  const clusterTint = green.clone().lerp(dry, dryBlend);
+
+  for (let j = 0; j < clusterCountCapped; j++) {
+    const theta = grassRng() * TAU;
+    const radial = Math.sqrt(grassRng()) * clusterAngle;
+    const bladeDir = center
+      .clone()
+      .addScaledVector(tangentA, Math.cos(theta) * radial)
+      .addScaledVector(tangentB, Math.sin(theta) * radial)
+      .normalize();
+    const height =
+      TUNING.grassBaseHeight *
+      (0.58 + grassRng() * 0.85) *
+      (1 - 0.18 * dryness);
+    const width = TUNING.grassBladeWidth * (0.72 + grassRng() * 0.62);
+    const orientation = new THREE.Quaternion()
+      .setFromUnitVectors(UP, bladeDir)
+      .multiply(new THREE.Quaternion().setFromAxisAngle(UP, grassRng() * TAU))
+      .multiply(
+        new THREE.Quaternion().setFromAxisAngle(
+          X_AXIS,
+          (grassRng() - 0.5) * 0.34,
+        ),
+      );
+    const position = bladeDir
+      .clone()
+      .multiplyScalar(PLANET_RADIUS + terrainHeightAt(bladeDir) - 0.003);
+    const matrix = new THREE.Matrix4().compose(
+      position,
+      orientation,
+      new THREE.Vector3(width, height, height),
+    );
+    const bladeColor = clusterTint
+      .clone()
+      .multiplyScalar(0.87 + grassRng() * 0.24)
+      .lerp(dry, grassRng() * 0.05);
+    grassItems.push({
+      matrix,
+      color: bladeColor,
+      windPhase: grassRng() * TAU,
+      lodRank: Math.min(1, (j + grassRng() * 0.7) / Math.max(1, clusterCountCapped)),
+    });
+  }
+}
+
+const grassMesh = makeInstancedMesh(
+  grassGeometry,
+  grassMaterial,
+  grassItems,
+  'meadow-grass-blades',
+);
+setInstancedFloatAttribute(grassMesh, 'aWindPhase', grassItems, 'windPhase');
+setInstancedFloatAttribute(grassMesh, 'aLodRank', grassItems, 'lodRank');
+installWind(grassMaterial, 'grass');
+grassMesh.customDepthMaterial = makeWindDepthMaterial('grass', THREE.DoubleSide);
+
+const vegetationMetrics = {
+  grassBladeTarget,
+  grassBladeCount: grassItems.length,
+  grassClusterMin,
+  grassClusterMax,
+  treeCount: treeInfo.total,
+  treeClusters: treeBatches.clusters.length,
+  leafCards: treeBatches.leaves.length,
+  crownClustersPerTree: TUNING.treeClusterCount,
+  leafCardsPerCluster: TUNING.leafCardsPerCluster,
+};
 
 /* ================================================================== */
 /* 大气光环与光线                                                        */
@@ -1299,11 +1698,12 @@ atmosphereMesh.scale.setScalar(TUNING.planetSizeScale);
 atmosphereMesh.renderOrder = 2;
 scene.add(atmosphereMesh);
 
-const hemisphereLight = new THREE.HemisphereLight(0xf1f9ff, 0xe7e1c7, 1.55);
+// 低角度暖色夕阳 + 柔和冷暖半球补光；天空渐变与光源阴影分辨率保持原设置。
+const hemisphereLight = new THREE.HemisphereLight(0xe7f1ff, 0xffe2b5, 1.62);
 scene.add(hemisphereLight);
 
-const sunLight = new THREE.DirectionalLight(0xfff2dc, 2.22);
-sunLight.position.set(-4.0, 8.2, 5.0);
+const sunLight = new THREE.DirectionalLight(0xffd6a6, 2.75);
+sunLight.position.set(-5.6, 6.3, 5.8);
 sunLight.castShadow = true;
 sunLight.shadow.mapSize.set(compact ? 1024 : 2048, compact ? 1024 : 2048);
 sunLight.shadow.camera.left = -5.2;
@@ -1318,7 +1718,7 @@ sunLight.shadow.intensity = 0.7;
 scene.add(sunLight);
 scene.add(sunLight.target);
 
-const fillLight = new THREE.DirectionalLight(0xc9e2ff, 0.88);
+const fillLight = new THREE.DirectionalLight(0xffe9cf, 0.55);
 fillLight.position.set(3.9, -2.0, 5.2);
 scene.add(fillLight);
 
@@ -2303,7 +2703,7 @@ function resizeRenderer() {
   viewportHeight = Math.max(1, window.innerHeight);
   aspect = viewportWidth / viewportHeight;
 
-  const cap = compact ? 1.5 : 1.8;
+  const cap = 1.5;
   const pixelRatio = Math.max(
     0.8,
     Math.min(window.devicePixelRatio || 1, cap) * adaptiveScale,
@@ -2378,6 +2778,9 @@ planetRoot.quaternion.copy(INITIAL_QUATERNION);
 let lastFrameTime = performance.now();
 let elapsedTime = 0;
 let firstFrameRendered = false;
+let lastWindShadowTime = -1;
+let windShadowRefreshCount = 0;
+let windShadowEnabled = true;
 
 function monitorPerformance(dt) {
   if (perfWarmup < 45) {
@@ -2451,6 +2854,26 @@ function frame(now) {
   updateClouds(dt, elapsedTime);
   updateSurfaceClouds(elapsedTime);
   characterNavigation.update(dt, elapsedTime);
+  const windDirectionAngle =
+    TUNING.windDirection + elapsedTime * TUNING.windDirectionSpeed;
+  windUniforms.uWindDir.value.set(
+    Math.cos(windDirectionAngle),
+    0,
+    Math.sin(windDirectionAngle),
+  );
+  windUniforms.uWindTime.value = elapsedTime;
+  windUniforms.uWindStrength.value =
+    TUNING.windStrength * (reduceMotion ? 0.35 : 1);
+  windUniforms.uWindGustFreq.value = TAU / TUNING.windGustPeriod;
+  windUniforms.uWindFlutterFreq.value = TAU / TUNING.windFlutterPeriod;
+  windUniforms.uGrassLodNear.value = TUNING.grassLodNear;
+  windUniforms.uGrassLodFar.value = TUNING.grassLodFar;
+  // 风摆进入阴影 depth 材质；以约 25Hz 重绘阴影，保留现有贴图尺寸不变。
+  if (windShadowEnabled && elapsedTime - lastWindShadowTime >= 0.04) {
+    renderer.shadowMap.needsUpdate = true;
+    windShadowRefreshCount += 1;
+    lastWindShadowTime = elapsedTime;
+  }
   const colorOffset = -((elapsedTime * (reduceMotion ? 0.008 : 0.052)) % 1);
   const normalOffset = -((elapsedTime * (reduceMotion ? 0.006 : 0.038)) % 1);
   const glintOffset = -((elapsedTime * (reduceMotion ? 0.008 : 0.061)) % 1);
@@ -2482,6 +2905,7 @@ const debug = {
   getState() {
     return {
       ready: this.ready,
+      elapsedTime,
       zoom: state.zoom,
       targetZoom: state.targetZoom,
       view: {
@@ -2519,6 +2943,156 @@ const debug = {
       worldRadius: localRadius * planetRoot.scale.x,
       atmosphereScale: atmosphereMesh.scale.x,
     };
+  },
+  getLightState() {
+    const sunDirection = sunLight.position.clone().normalize();
+    return {
+      sun: {
+        color: `#${sunLight.color.getHexString()}`,
+        intensity: sunLight.intensity,
+        elevationDeg: +THREE.MathUtils.radToDeg(Math.asin(sunDirection.y)).toFixed(1),
+        position: sunLight.position.toArray(),
+      },
+      hemisphere: {
+        skyColor: `#${hemisphereLight.color.getHexString()}`,
+        groundColor: `#${hemisphereLight.groundColor.getHexString()}`,
+        intensity: hemisphereLight.intensity,
+      },
+      fill: {
+        color: `#${fillLight.color.getHexString()}`,
+        intensity: fillLight.intensity,
+      },
+      shadow: {
+        mapSize: sunLight.shadow.mapSize.x,
+        intensity: sunLight.shadow.intensity,
+      },
+    };
+  },
+  getVegetationState() {
+    const matrix = new THREE.Matrix4();
+    const position = new THREE.Vector3();
+    const quaternion = new THREE.Quaternion();
+    const scale = new THREE.Vector3();
+    const up = new THREE.Vector3();
+    let minGap = Infinity;
+    let maxGap = -Infinity;
+    let minAlign = 1;
+    let minHeight = Infinity;
+    let maxHeight = 0;
+    let minWidth = Infinity;
+    let maxWidth = 0;
+    let visibleEstimate = 0;
+    const worldPosition = new THREE.Vector3();
+    for (let i = 0; i < grassMesh.count; i++) {
+      grassMesh.getMatrixAt(i, matrix);
+      matrix.decompose(position, quaternion, scale);
+      const gap =
+        position.length() -
+        (PLANET_RADIUS + terrainHeightAt(position.clone().normalize()) - 0.003);
+      minGap = Math.min(minGap, gap);
+      maxGap = Math.max(maxGap, gap);
+      up.copy(UP).applyQuaternion(quaternion);
+      minAlign = Math.min(minAlign, up.dot(position.clone().normalize()));
+      minHeight = Math.min(minHeight, scale.y);
+      maxHeight = Math.max(maxHeight, scale.y);
+      minWidth = Math.min(minWidth, scale.x);
+      maxWidth = Math.max(maxWidth, scale.x);
+      worldPosition.copy(position).applyMatrix4(planetRoot.matrixWorld);
+      const distance = worldPosition.distanceTo(camera.position);
+      const lod = 1 - smoothstep(TUNING.grassLodNear, TUNING.grassLodFar, distance);
+      const rank = grassGeometry.attributes.aLodRank.getX(i);
+      visibleEstimate += smoothstep(rank - 0.11, rank + 0.11, lod);
+    }
+    const windDir = windUniforms.uWindDir.value;
+    const trianglesOf = (geometry) =>
+      geometry.index
+        ? geometry.index.count / 3
+        : geometry.getAttribute('position').count / 3;
+    const clusterCounts = Object.fromEntries(
+      Object.entries(TUNING.treeClusterCount).map(([type, count]) => [
+        type,
+        Math.max(6, Math.min(12, Math.round(count))),
+      ]),
+    );
+    const expectedClusters =
+      clusterCounts.round * treeInfo.round +
+      clusterCounts.pine * treeInfo.pine +
+      clusterCounts.slender * treeInfo.slender;
+    return {
+      grass: {
+        instanced: grassMesh.isInstancedMesh === true,
+        meshCount: 1,
+        bladeCount: grassMesh.count,
+        bladeTarget: grassBladeTarget,
+        clusterCount: grassClusterSizes.length,
+        clusterSizeMin: Math.min(...grassClusterSizes),
+        clusterSizeMax: Math.max(...grassClusterSizes),
+        configuredClusterSize: { ...TUNING.grassClusterSize },
+        bladeTriangles: trianglesOf(grassGeometry),
+        bladeVertices: grassGeometry.getAttribute('position').count,
+        heightRange: [+minHeight.toFixed(3), +maxHeight.toFixed(3)],
+        widthRange: [+minWidth.toFixed(3), +maxWidth.toFixed(3)],
+        baseGapRange: [+minGap.toFixed(4), +maxGap.toFixed(4)],
+        minNormalAlignment: +minAlign.toFixed(4),
+        visibleAtCurrentZoom: +visibleEstimate.toFixed(1),
+        lodNear: TUNING.grassLodNear,
+        lodFar: TUNING.grassLodFar,
+        hasWindPhase: Boolean(grassGeometry.attributes.aWindPhase?.isInstancedBufferAttribute),
+        hasLodRank: Boolean(grassGeometry.attributes.aLodRank?.isInstancedBufferAttribute),
+        hasCustomDepth: Boolean(grassMesh.customDepthMaterial),
+      },
+      trees: {
+        instances: treeInfo.total,
+        configuredCount: Math.round(
+          TUNING.treeCount * (compact ? TUNING.compactTreeFactor : 1),
+        ),
+        trunks: trunkMesh.count,
+        crownClusters: crownMesh.count,
+        expectedClusters,
+        leafCards: leafCardMesh.count,
+        leafCardsPerCluster: TUNING.leafCardsPerCluster,
+        expectedLeafCards: crownMesh.count * Math.floor(TUNING.leafCardsPerCluster),
+        clusterCounts,
+        crownTriangles: trianglesOf(crownGeometry),
+        leafTriangles: trianglesOf(leafGeometry),
+        hasTreeWindAttributes: Boolean(
+          crownGeometry.attributes.aTreePhase?.isInstancedBufferAttribute &&
+            leafCardMesh.geometry.attributes.aWindFlutterAmp?.isInstancedBufferAttribute,
+        ),
+        hasCustomDepth:
+          Boolean(trunkMesh.customDepthMaterial) &&
+          Boolean(crownMesh.customDepthMaterial) &&
+          Boolean(leafCardMesh.customDepthMaterial),
+      },
+      wind: {
+        time: +windUniforms.uWindTime.value.toFixed(3),
+        strength: +windUniforms.uWindStrength.value.toFixed(3),
+        gustPeriod: TUNING.windGustPeriod,
+        gustFrequency: +windUniforms.uWindGustFreq.value.toFixed(4),
+        treeGustPeriod: +(TUNING.windGustPeriod / 0.68).toFixed(2),
+        clusterGustPeriod: +(TUNING.windGustPeriod / 0.86).toFixed(2),
+        flutterPeriod: TUNING.windFlutterPeriod,
+        flutterFrequency: +windUniforms.uWindFlutterFreq.value.toFixed(4),
+        directionSpeed: TUNING.windDirectionSpeed,
+        directionAngle: +Math.atan2(windDir.z, windDir.x).toFixed(4),
+        shadowMapAutoUpdate: renderer.shadowMap.autoUpdate,
+        shadowMapSize: compact ? 1024 : 2048,
+        shadowRefreshCount: windShadowRefreshCount,
+      },
+    };
+  },
+  setWindShadowEnabled(enabled) {
+    windShadowEnabled = Boolean(enabled);
+    return windShadowEnabled;
+  },
+  setGrassVisible(visible) {
+    grassMesh.visible = Boolean(visible);
+    return grassMesh.visible;
+  },
+  setGrassDepthWrite(enabled) {
+    grassMaterial.depthWrite = Boolean(enabled);
+    grassMaterial.needsUpdate = true;
+    return grassMaterial.depthWrite;
   },
   getCloudClearanceAudit() {
     return cloudClearanceAudit();
@@ -2586,6 +3160,7 @@ const debug = {
         threshold: desertField.threshold,
       },
       trees: { ...treeInfo },
+      vegetation: { ...vegetationMetrics },
       terrainVertices: planetMesh.geometry.getAttribute('position').count,
       terrainTriangles: planetMesh.geometry.index.count / 3,
       riverTriangles: riverMesh.geometry.index.count / 3,

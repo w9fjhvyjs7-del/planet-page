@@ -35,6 +35,12 @@
     "characterReenabledAfterFeedback": true,
     "targetRingPulses": true,
     "characterRouteClearsCleanly": true,
+    "grassInstancedClustered": true,
+    "grassBladeShapeGroundedAligned": true,
+    "grassDistanceLod": true,
+    "treeCrownsClusteredAndLeafy": true,
+    "windParametersAndDriver": true,
+    "warmDuskLighting": true,
     "followsOrdered": true,
     "followsMatchParams": true,
     "dragReturns": true,
@@ -46,7 +52,8 @@
     "noConsoleErrors": true,
     "noVisibleText": true,
     "localResourcesOnly": true,
-    "noViewportOverflow": true
+    "noViewportOverflow": true,
+    "pixelRatioCappedAt15": true
   },
   "desert": {
     "coverage": 30.01,
@@ -58,7 +65,7 @@
   },
   "render": {
     "calls": 17,
-    "triangles": 352302,
+    "triangles": 440296,
     "pixelRatio": 1
   },
   "cloudCounts": {
@@ -94,14 +101,14 @@
     },
     "yawRight": {
       "far": 13,
-      "mid": 4,
+      "mid": 5,
       "near": 3,
-      "total": 20,
+      "total": 21,
       "insideTotal": 20,
-      "outsideTotal": 0,
+      "outsideTotal": 1,
       "outside": {
         "far": 0,
-        "mid": 0,
+        "mid": 1,
         "near": 0
       }
     },
@@ -134,9 +141,9 @@
     "pitchDown": {
       "far": 15,
       "mid": 7,
-      "near": 4,
-      "total": 26,
-      "insideTotal": 20,
+      "near": 5,
+      "total": 27,
+      "insideTotal": 21,
       "outsideTotal": 6,
       "outside": {
         "far": 2,
@@ -188,11 +195,11 @@
       "mid": 5,
       "near": 2,
       "total": 22,
-      "insideTotal": 18,
-      "outsideTotal": 4,
+      "insideTotal": 17,
+      "outsideTotal": 5,
       "outside": {
         "far": 2,
-        "mid": 1,
+        "mid": 2,
         "near": 1
       }
     }
@@ -231,8 +238,8 @@
     }
   },
   "dragView": {
-    "yaw": -0.5755290634455607,
-    "pitch": 0.20554610037886478,
+    "yaw": -0.5555488614284558,
+    "pitch": 0.19841031855719996,
     "targetYaw": -0.6027777777777779,
     "targetPitch": 0.21527777777777773
   },
@@ -258,72 +265,72 @@
   "inertia": {
     "dragAngle": 0.640059236173343,
     "releaseVelocity": {
-      "x": 0.8142400989998211,
-      "y": 0.2928184187103741
+      "x": 0.09480023609919885,
+      "y": 0.037104495464211365
     },
     "extraAfter60ms": 0,
-    "extraAfter960ms": 0.21204617653882935,
-    "extraAfter4160ms": 0.1346765771286686,
+    "extraAfter960ms": 0.03822330032786117,
+    "extraAfter4160ms": 0.0016880645869891437,
     "finalVelocity": {
-      "x": 0.018769914293140684,
-      "y": 0.006750068719776857
+      "x": 0.004186109991658971,
+      "y": 0.0016384294553409107
     },
-    "finalViewYaw": -0.1758121219526045
+    "finalViewYaw": -0.13797000109962027
   },
   "returnSeq": [
     {
       "waitMs": 120,
-      "yaw": -0.5853,
-      "pitch": 0.2091,
+      "yaw": -0.6022,
+      "pitch": 0.2151,
+      "targetYaw": -0.6028,
+      "targetPitch": 0.2153
+    },
+    {
+      "waitMs": 500,
+      "yaw": -0.5852,
+      "pitch": 0.209,
       "targetYaw": -0.562,
       "targetPitch": 0.2007
     },
     {
-      "waitMs": 500,
+      "waitMs": 900,
+      "yaw": -0.5294,
+      "pitch": 0.1891,
+      "targetYaw": -0.4886,
+      "targetPitch": 0.1745
+    },
+    {
+      "waitMs": 1200,
       "yaw": -0.4671,
       "pitch": 0.1668,
       "targetYaw": -0.4248,
       "targetPitch": 0.1517
     },
     {
-      "waitMs": 900,
+      "waitMs": 1600,
+      "yaw": -0.3813,
+      "pitch": 0.1362,
+      "targetYaw": -0.3443,
+      "targetPitch": 0.123
+    },
+    {
+      "waitMs": 2200,
       "yaw": -0.2887,
       "pitch": 0.1031,
       "targetYaw": -0.2602,
       "targetPitch": 0.0929
-    },
-    {
-      "waitMs": 1200,
-      "yaw": -0.1538,
-      "pitch": 0.0549,
-      "targetYaw": -0.1386,
-      "targetPitch": 0.0495
-    },
-    {
-      "waitMs": 1600,
-      "yaw": -0.0619,
-      "pitch": 0.0221,
-      "targetYaw": -0.0558,
-      "targetPitch": 0.0199
-    },
-    {
-      "waitMs": 2200,
-      "yaw": -0.0188,
-      "pitch": 0.0067,
-      "targetYaw": -0.017,
-      "targetPitch": 0.0061
     }
   ],
   "mobile": {
     "touchView": {
-      "yaw": -0.44733382176172676,
-      "pitch": 0.16775018316064752,
-      "targetYaw": -0.47014218009478675,
-      "targetPitch": 0.17630331753554504
+      "yaw": -0.35661333663671163,
+      "pitch": 0.13373000123876685,
+      "targetYaw": -0.4113744075829384,
+      "targetPitch": 0.1542654028436019
     },
-    "touchPlanetAngle": 0.5021031596311463,
+    "touchPlanetAngle": 0.439340264677254,
     "pinch": {
-      "zoom": 0.742,
+      "zoom": 0.753,
       "targetZoom": 0.722
     },
     "compact": true
