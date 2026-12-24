@@ -97,8 +97,26 @@ python3 -m http.server 4173 --bind 127.0.0.1
 | [`src/terrain.js`](./src/terrain.js) | 噪声、地形高度、闭合黄河与单块 30% 荒漠场 |
 | [`vendor/`](./vendor) | Three.js r180 本地模块 |
 | [`preview.command`](./preview.command) | macOS 双击启动预览 |
+| [`查看版本.command`](./查看版本.command) | macOS 双击查看每一个 Git 版本（详见下方「版本管理」） |
 | [`preview/`](./preview) | 桌面、手机与拖动预览截图 |
 | [`qa/verify.mjs`](./qa/verify.mjs) | 自动化验收脚本，结果见 [`qa/verification-results.json`](./qa/verification-results.json) |
+
+## 版本管理
+
+项目已初始化本地 Git 仓库（分支 `main`），每完成一轮修改都会提交一次，提交信息用中文简述本次改动。
+
+**双击 [`查看版本.command`](./查看版本.command)** 即可：列出版本列表 → 输入编号 → 查看该版本改了哪些文件 → 回车在浏览器里打开那个版本的旧画面（按 `2` 则看逐行改动）。脚本用 `git worktree` 把所选版本导出到 `/tmp/网页旧版-<版本号>` 的独立副本，不会动当前工作区；预览服务默认用 `4174` 端口（被占用会自动顺延），关闭终端窗口即结束，下次打开脚本会自动清掉上次的副本与残留服务。
+
+命令行等价操作：
+
+```bash
+git log --oneline                      # 列出所有版本
+git show <版本号> --stat                # 看某个版本改了哪些文件
+git show <版本号>                       # 看逐行改动
+git diff <旧版本号> <新版本号>            # 对比两个版本
+git reset --hard <版本号>               # 整体回退
+git checkout <版本号> -- src/main.js    # 只回退单个文件
+```
 
 ## 已实测
 
