@@ -64,7 +64,7 @@ const TUNING = {
   minZoom: 0.55,
   maxZoom: 1.22,
   // 草地：桌面基准实例数在手机端乘 compactGrassFactor；卡顿优先降低 grassBladeCount。
-  grassBladeCount: 11000,
+  grassBladeCount: 12800,
   compactGrassFactor: 0.48,
   grassClusterSize: { min: 3, max: 6 },
   grassBaseHeight: 0.105,
@@ -504,6 +504,82 @@ const planetMaterial = new THREE.MeshStandardMaterial({
   metalness: 0,
   fog: false,
 });
+// 在标准材质上叠加程序化细节：沙漠沙纹 / 沙砾颗粒，草地细碎斑驳与三叶草点缀。
+planetMaterial.onBeforeCompile = (shader) => {
+  shader.vertexShader = shader.vertexShader
+    .replace('#include <common>', '#include <common>\nvarying vec3 vPlanetPos;')
+    .replace(
+      '#include <begin_vertex>',
+      '#include <begin_vertex>\nvPlanetPos = position;',
+    );
+  const noiseChunk = [
+    'varying vec3 vPlanetPos;',
+    'float planetHash(vec3 p) {',
+    '  p = fract(p * 0.1031);',
+    '  p += dot(p, p.yzx + 33.33);',
+    '  return fract((p.x + p.y) * p.z);',
+    '}',
+    'float planetNoise(vec3 p) {',
+    '  vec3 i = floor(p);',
+    '  vec3 f = fract(p);',
+    '  f = f * f * (3.0 - 2.0 * f);',
+    '  float n000 = planetHash(i);',
+    '  float n100 = planetHash(i + vec3(1.0, 0.0, 0.0));',
+    '  float n010 = planetHash(i + vec3(0.0, 1.0, 0.0));',
+    '  float n110 = planetHash(i + vec3(1.0, 1.0, 0.0));',
+    '  float n001 = planetHash(i + vec3(0.0, 0.0, 1.0));',
+    '  float n101 = planetHash(i + vec3(1.0, 0.0, 1.0));',
+    '  float n011 = planetHash(i + vec3(0.0, 1.0, 1.0));',
+    '  float n111 = planetHash(i + vec3(1.0, 1.0, 1.0));',
+    '  float nx00 = mix(n000, n100, f.x);',
+    '  float nx10 = mix(n010, n110, f.x);',
+    '  float nx01 = mix(n001, n101, f.x);',
+    '  float nx11 = mix(n011, n111, f.x);',
+    '  return mix(mix(nx00, nx10, f.y), mix(nx01, nx11, f.y), f.z);',
+    '}',
+  ].join('\n');
+  const detailChunk = [
+    '{',
+    '  vec3 p = vPlanetPos;',
+    '  float redness = vColor.r - vColor.b;',
+    '  float sandMask = smoothstep(0.14, 0.34, redness);',
+    '  float grassMask = 1.0 - smoothstep(0.05, 0.18, redness);',
+    '  vec3 wind = normalize(vec3(0.742, 0.357, 0.569));',
+    '  if (sandMask > 0.001) {',
+    '    float warp = planetNoise(p * 5.0 + vec3(3.1, 1.7, 5.3));',
+    '    float along = dot(p, wind);',
+    '    float ripple = sin(along * 34.0 + warp * 5.0);',
+    '    float rippleFine = sin(along * 71.0 + warp * 9.0 + dot(p, vec3(-0.35, 0.82, 0.45)) * 21.0);',
+    '    float grain = planetNoise(p * 62.0);',
+    '    float fineGrain = planetNoise(p * 138.0 + vec3(7.3, 2.9, 4.1));',
+    '    float pebbleGrain = planetHash(floor(p * 96.0));',
+    '    vec3 tint = vec3(1.0);',
+    '    tint *= 1.0 + ripple * 0.115 + rippleFine * 0.04;',
+    '    tint *= mix(0.9, 1.1, grain);',
+    '    tint *= mix(0.95, 1.05, fineGrain);',
+    '    float darkGrit = smoothstep(0.74, 0.9, pebbleGrain);',
+    '    tint = mix(tint, tint * vec3(0.7, 0.6, 0.48), darkGrit * 0.45);',
+    '    float lightGrit = smoothstep(0.88, 0.97, planetHash(floor(p * 128.0) + 17.0));',
+    '    tint += vec3(0.17, 0.15, 0.1) * lightGrit * 0.75;',
+    '    diffuseColor.rgb *= mix(vec3(1.0), tint, sandMask);',
+    '  }',
+    '  if (grassMask > 0.001) {',
+    '    float mottle = planetNoise(p * 24.0 + vec3(1.3, 2.1, 4.7));',
+    '    float grassPatch = planetNoise(p * 8.0 - vec3(3.2, 1.4, 2.8));',
+    '    float fineMottle = planetNoise(p * 68.0 + vec3(5.6, 1.9, 3.4));',
+    '    vec3 tint = mix(vec3(0.88, 0.94, 0.84), vec3(1.12, 1.13, 0.97), mottle);',
+    '    tint *= mix(vec3(0.95, 0.98, 0.94), vec3(1.07, 1.06, 0.99), grassPatch);',
+    '    tint *= mix(0.96, 1.05, fineMottle);',
+    '    float clover = smoothstep(0.8, 0.94, planetHash(floor(p * 66.0)));',
+    '    tint += vec3(0.05, 0.09, 0.01) * clover;',
+    '    diffuseColor.rgb *= mix(vec3(1.0), tint, grassMask);',
+    '  }',
+    '}',
+  ].join('\n');
+  shader.fragmentShader = shader.fragmentShader
+    .replace('#include <common>', `#include <common>\n${noiseChunk}`)
+    .replace('#include <color_fragment>', `#include <color_fragment>\n${detailChunk}`);
+};
 const planetMesh = new THREE.Mesh(buildPlanetGeometry(), planetMaterial);
 planetMesh.name = 'planet-ground';
 planetMesh.castShadow = true;
@@ -1247,6 +1323,18 @@ function inLandmarkClearZone(x, y, z) {
   return false;
 }
 
+// 地基裙边比清草区更宽，花和砾石要避开更大一圈，避免长在/浮在裙边上。
+const landmarkDecorZones = getLandmarkClearZones(0.3);
+function inLandmarkDecorZone(x, y, z) {
+  for (let i = 0; i < landmarkDecorZones.length; i += 1) {
+    const zone = landmarkDecorZones[i];
+    if (x * zone.direction.x + y * zone.direction.y + z * zone.direction.z > zone.cos) {
+      return true;
+    }
+  }
+  return false;
+}
+
 function buildTrees() {
   const targetCount = Math.round(
     TUNING.treeCount * (compact ? TUNING.compactTreeFactor : 1),
@@ -1757,11 +1845,254 @@ setInstancedFloatAttribute(grassMesh, 'aLodRank', grassItems, 'lodRank');
 installWind(grassMaterial, 'grass');
 grassMesh.customDepthMaterial = makeWindDepthMaterial('grass', THREE.DoubleSide);
 
+/* ------------------------------------------------------------------ */
+/* 小花朵 & 沙漠砾石：给草地和沙地补充近景细节                             */
+/* ------------------------------------------------------------------ */
+
+function createFlowerPetalGeometry() {
+  const positions = [];
+  const petalCount = 5;
+  for (let k = 0; k < petalCount; k += 1) {
+    const a = (k / petalCount) * TAU;
+    const point = (radius, angle, y) => [
+      Math.cos(angle) * radius,
+      y,
+      Math.sin(angle) * radius,
+    ];
+    const base = point(0.1, a, 0.03);
+    const left = point(0.62, a - 0.44, 0.09);
+    const right = point(0.62, a + 0.44, 0.09);
+    const tip = point(1.0, a, 0.15);
+    positions.push(...base, ...left, ...tip, ...base, ...tip, ...right);
+  }
+  const geometry = new THREE.BufferGeometry();
+  geometry.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
+  geometry.computeVertexNormals();
+  return geometry;
+}
+
+function createFlowerCenterGeometry() {
+  const geometry = new THREE.OctahedronGeometry(0.24, 0);
+  geometry.scale(1, 0.72, 1);
+  geometry.translate(0, 0.1, 0);
+  geometry.computeVertexNormals();
+  return geometry;
+}
+
+function createFlowerStemGeometry() {
+  const geometry = new THREE.CylinderGeometry(0.075, 0.11, 1, 5);
+  geometry.translate(0, 0.5, 0);
+  return geometry;
+}
+
+const flowerRng = createRng(0x7f10a3);
+const flowerPalette = [
+  '#fff7e8',
+  '#ffffff',
+  '#ffd166',
+  '#ff9ab8',
+  '#ff8b6b',
+  '#c7a4ff',
+  '#8fd3ff',
+  '#ffe9a8',
+].map((hex) => new THREE.Color(hex));
+const flowerPetalItems = [];
+const flowerCenterItems = [];
+const flowerStemItems = [];
+const flowerCenterColor = new THREE.Color(0xffffff);
+const flowerStemBase = new THREE.Color('#4d8b38');
+const FLOWER_TARGET = 300;
+const _flowerUp = new THREE.Vector3();
+
+let flowerAttempts = 0;
+while (flowerPetalItems.length < FLOWER_TARGET && flowerAttempts < 9000) {
+  flowerAttempts += 1;
+  const centerDir = randomUnitDirection(flowerRng);
+  const river = nearestRiver(riverField, centerDir.x, centerDir.y, centerDir.z);
+  if (river.angle < river.halfWidth + 0.04) continue;
+  if (inLandmarkDecorZone(centerDir.x, centerDir.y, centerDir.z)) continue;
+  const dryness = desertMask(desertField, centerDir.x, centerDir.y, centerDir.z, 0.04);
+  if (dryness > 0.16) continue;
+  const patch = fbm3(
+    centerDir.x * 4.1 + 1.7,
+    centerDir.y * 4.1 - 2.8,
+    centerDir.z * 4.1 + 5.5,
+    2,
+    977,
+  );
+  if (flowerRng() > 0.32 + 0.68 * smoothstep(-0.14, 0.3, patch)) continue;
+
+  const helper = Math.abs(centerDir.y) < 0.92 ? UP : X_AXIS;
+  const tangentA = new THREE.Vector3().crossVectors(centerDir, helper).normalize();
+  const tangentB = new THREE.Vector3().crossVectors(centerDir, tangentA).normalize();
+  const clusterSize = 1 + (flowerRng() < 0.5 ? 1 : 0) + (flowerRng() < 0.22 ? 1 : 0);
+
+  for (let j = 0; j < clusterSize && flowerPetalItems.length < FLOWER_TARGET; j += 1) {
+    const theta = flowerRng() * TAU;
+    const radial = j === 0 ? 0 : 0.006 + flowerRng() * 0.014;
+    const dir = centerDir
+      .clone()
+      .addScaledVector(tangentA, Math.cos(theta) * radial)
+      .addScaledVector(tangentB, Math.sin(theta) * radial)
+      .normalize();
+    if (inLandmarkDecorZone(dir.x, dir.y, dir.z)) continue;
+    const rv = nearestRiver(riverField, dir.x, dir.y, dir.z);
+    if (rv.angle < rv.halfWidth + 0.035) continue;
+    const dry = desertMask(desertField, dir.x, dir.y, dir.z, 0.04);
+    if (dry > 0.24) continue;
+
+    const size = 0.026 + flowerRng() * 0.016;
+    const stemHeight = 0.036 + flowerRng() * 0.04;
+    const groundHeight = terrainHeightAt(dir);
+    const align = new THREE.Quaternion().setFromUnitVectors(UP, dir);
+    const yaw = new THREE.Quaternion().setFromAxisAngle(UP, flowerRng() * TAU);
+    const lean = new THREE.Quaternion().setFromAxisAngle(
+      X_AXIS,
+      (flowerRng() - 0.5) * 0.5,
+    );
+    const orientation = align.clone().multiply(yaw).multiply(lean);
+    const basePos = dir.clone().multiplyScalar(PLANET_RADIUS + groundHeight - 0.002);
+    _flowerUp.copy(dir).applyQuaternion(lean);
+    const bloomPos = basePos.clone().addScaledVector(_flowerUp, stemHeight);
+
+    const blossomMatrix = new THREE.Matrix4().compose(
+      bloomPos,
+      orientation,
+      new THREE.Vector3(size, size, size),
+    );
+    const stemMatrix = new THREE.Matrix4().compose(
+      basePos,
+      orientation,
+      new THREE.Vector3(size * 0.95, stemHeight, size * 0.95),
+    );
+    const petalColor = flowerPalette[Math.floor(flowerRng() * flowerPalette.length)]
+      .clone()
+      .multiplyScalar(0.94 + flowerRng() * 0.12);
+    const stemColor = flowerStemBase
+      .clone()
+      .multiplyScalar(0.86 + flowerRng() * 0.28);
+
+    flowerPetalItems.push({ matrix: blossomMatrix, color: petalColor });
+    flowerCenterItems.push({ matrix: blossomMatrix.clone(), color: flowerCenterColor });
+    flowerStemItems.push({ matrix: stemMatrix, color: stemColor });
+  }
+}
+
+const flowerPetalMaterial = new THREE.MeshLambertMaterial({
+  color: 0xffffff,
+  side: THREE.DoubleSide,
+  fog: false,
+});
+const flowerCenterMaterial = new THREE.MeshLambertMaterial({
+  color: '#ffd35a',
+  fog: false,
+});
+const flowerStemMaterial = new THREE.MeshLambertMaterial({
+  color: 0xffffff,
+  fog: false,
+});
+const flowerPetalMesh = makeInstancedMesh(
+  createFlowerPetalGeometry(),
+  flowerPetalMaterial,
+  flowerPetalItems,
+  'meadow-flower-petals',
+);
+const flowerCenterMesh = makeInstancedMesh(
+  createFlowerCenterGeometry(),
+  flowerCenterMaterial,
+  flowerCenterItems,
+  'meadow-flower-centers',
+);
+const flowerStemMesh = makeInstancedMesh(
+  createFlowerStemGeometry(),
+  flowerStemMaterial,
+  flowerStemItems,
+  'meadow-flower-stems',
+);
+for (const mesh of [flowerPetalMesh, flowerCenterMesh, flowerStemMesh]) {
+  mesh.castShadow = false;
+  mesh.receiveShadow = false;
+}
+
+// 沙漠砾石：散落在沙丘表面，近景能看出沙砾颗粒与碎石。
+const pebbleRng = createRng(0x5a4d9e);
+const pebblePalette = [
+  '#d4ae70',
+  '#c49a63',
+  '#ab8257',
+  '#e0c188',
+  '#967a5c',
+  '#b9976d',
+  '#d9c3a0',
+].map((hex) => new THREE.Color(hex));
+const pebbleItems = [];
+const PEBBLE_TARGET = 900;
+let pebbleAttempts = 0;
+while (pebbleItems.length < PEBBLE_TARGET && pebbleAttempts < 20000) {
+  pebbleAttempts += 1;
+  const dir = randomUnitDirection(pebbleRng);
+  const river = nearestRiver(riverField, dir.x, dir.y, dir.z);
+  if (river.angle < river.halfWidth + 0.055) continue;
+  if (inLandmarkDecorZone(dir.x, dir.y, dir.z)) continue;
+  const dryness = desertMask(desertField, dir.x, dir.y, dir.z, 0.06);
+  if (dryness < 0.5) continue;
+  const patch = fbm3(
+    dir.x * 6.2 - 3.4,
+    dir.y * 6.2 + 2.9,
+    dir.z * 6.2 - 1.6,
+    2,
+    991,
+  );
+  if (pebbleRng() > 0.36 + 0.64 * smoothstep(-0.12, 0.3, patch)) continue;
+
+  let s = 0.006 + pebbleRng() * 0.013;
+  if (pebbleRng() < 0.07) s *= 1.6;
+  const groundHeight = terrainHeightAt(dir);
+  const pos = dir.clone().multiplyScalar(PLANET_RADIUS + groundHeight + s * 0.1);
+  const align = new THREE.Quaternion().setFromUnitVectors(UP, dir);
+  const yaw = new THREE.Quaternion().setFromAxisAngle(UP, pebbleRng() * TAU);
+  const tilt = new THREE.Quaternion().setFromAxisAngle(
+    X_AXIS,
+    (pebbleRng() - 0.5) * 0.9,
+  );
+  const orientation = align.clone().multiply(yaw).multiply(tilt);
+  const matrix = new THREE.Matrix4().compose(
+    pos,
+    orientation,
+    new THREE.Vector3(
+      s * (0.78 + pebbleRng() * 0.55),
+      s * (0.4 + pebbleRng() * 0.38),
+      s * (0.78 + pebbleRng() * 0.55),
+    ),
+  );
+  const color = pebblePalette[Math.floor(pebbleRng() * pebblePalette.length)]
+    .clone()
+    .multiplyScalar(0.86 + pebbleRng() * 0.24);
+  pebbleItems.push({ matrix, color });
+}
+
+const pebbleMaterial = new THREE.MeshStandardMaterial({
+  color: 0xffffff,
+  roughness: 0.96,
+  metalness: 0,
+  flatShading: true,
+});
+const pebbleMesh = makeInstancedMesh(
+  new THREE.DodecahedronGeometry(1, 0),
+  pebbleMaterial,
+  pebbleItems,
+  'desert-pebbles',
+);
+pebbleMesh.castShadow = false;
+pebbleMesh.receiveShadow = false;
+
 const vegetationMetrics = {
   grassBladeTarget,
   grassBladeCount: grassItems.length,
   grassClusterMin,
   grassClusterMax,
+  flowerCount: flowerPetalItems.length,
+  pebbleCount: pebbleItems.length,
   treeCount: treeInfo.total,
   treeClusters: treeBatches.clusters.length,
   leafCards: treeBatches.leaves.length,
@@ -3369,6 +3700,19 @@ const debug = {
   },
   getHiddenTreeCount() {
     return hiddenTrees.size;
+  },
+  getDecorState() {
+    return {
+      flowers: flowerPetalItems.length,
+      flowerMeshes: {
+        petals: flowerPetalMesh.count,
+        centers: flowerCenterMesh.count,
+        stems: flowerStemMesh.count,
+      },
+      pebbles: pebbleMesh.count,
+      grassBlades: grassMesh.count,
+      grassTarget: grassBladeTarget,
+    };
   },
   getLandmarkFoundationCount() {
     let count = 0;
