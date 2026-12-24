@@ -74,3 +74,186 @@ noscript {
     transition: none;
   }
 }
+
+/* ================================================================== */
+/* 地标详情面板：点击建筑后从右侧滑入，窄屏改为底部抽屉                   */
+/* ================================================================== */
+
+.landmark-panel {
+  position: fixed;
+  z-index: 6;
+  top: 50%;
+  right: clamp(14px, 2.4vw, 34px);
+  width: clamp(300px, 27vw, 390px);
+  max-height: min(78vh, 640px);
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  border-radius: 26px;
+  background: rgba(255, 255, 255, 0.92);
+  border: 1px solid rgba(255, 255, 255, 0.9);
+  box-shadow:
+    0 22px 60px rgba(24, 64, 78, 0.22),
+    0 2px 10px rgba(24, 64, 78, 0.1);
+  -webkit-backdrop-filter: blur(14px);
+  backdrop-filter: blur(14px);
+  color: #1f3b45;
+  font-family: system-ui, -apple-system, "PingFang SC", "Microsoft YaHei", sans-serif;
+  opacity: 0;
+  pointer-events: none;
+  transform: translate(28px, -50%);
+  transition:
+    opacity 260ms ease,
+    transform 320ms cubic-bezier(0.22, 0.61, 0.36, 1);
+}
+
+.landmark-panel.is-open {
+  opacity: 1;
+  pointer-events: auto;
+  transform: translate(0, -50%);
+}
+
+.landmark-panel__close {
+  position: absolute;
+  z-index: 2;
+  top: 12px;
+  right: 12px;
+  width: 34px;
+  height: 34px;
+  display: grid;
+  place-items: center;
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  background: rgba(255, 255, 255, 0.86);
+  box-shadow: 0 4px 12px rgba(24, 64, 78, 0.16);
+  color: #315d69;
+  font-size: 22px;
+  line-height: 1;
+  cursor: pointer;
+  transition: background 160ms ease, transform 160ms ease;
+}
+
+.landmark-panel__close:hover {
+  background: #ffffff;
+  transform: scale(1.06);
+}
+
+.landmark-panel__media {
+  position: relative;
+  width: 100%;
+  aspect-ratio: 16 / 10;
+  flex: none;
+  background: linear-gradient(150deg, #dff3ea 0%, #cfe9f6 58%, #f6ead2 100%);
+}
+
+.landmark-panel__image {
+  width: 100%;
+  height: 100%;
+  display: block;
+  object-fit: cover;
+}
+
+.landmark-panel__image[hidden] {
+  display: none;
+}
+
+.landmark-panel__image-placeholder {
+  position: absolute;
+  inset: 12px;
+  display: grid;
+  place-items: center;
+  border: 1.5px dashed rgba(49, 93, 105, 0.38);
+  border-radius: 16px;
+  color: rgba(49, 93, 105, 0.72);
+  font-size: 13px;
+  letter-spacing: 0.08em;
+}
+
+.landmark-panel__image-placeholder[hidden] {
+  display: none;
+}
+
+.landmark-panel__content {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 18px 22px 24px;
+  overflow: auto;
+}
+
+.landmark-panel__zone {
+  align-self: flex-start;
+  padding: 3px 12px;
+  border-radius: 999px;
+  background: rgba(71, 148, 118, 0.14);
+  color: #2f7059;
+  font-size: 12px;
+  font-weight: 600;
+  letter-spacing: 0.06em;
+}
+
+.landmark-panel__zone:empty {
+  display: none;
+}
+
+.landmark-panel__title {
+  margin: 0;
+  padding-right: 34px;
+  font-size: 21px;
+  font-weight: 700;
+  line-height: 1.35;
+  letter-spacing: 0.02em;
+  color: #183842;
+}
+
+.landmark-panel__desc {
+  margin: 0;
+  min-height: 88px;
+  font-size: 14px;
+  line-height: 1.85;
+  color: #37555f;
+  white-space: pre-wrap;
+  word-break: break-word;
+}
+
+.landmark-panel__desc.is-placeholder {
+  padding: 14px 16px;
+  border-radius: 14px;
+  background: rgba(230, 242, 247, 0.72);
+  color: rgba(55, 85, 95, 0.62);
+}
+
+@media (max-width: 820px) {
+  .landmark-panel {
+    top: auto;
+    left: 12px;
+    right: 12px;
+    bottom: max(12px, env(safe-area-inset-bottom, 12px));
+    width: auto;
+    max-height: 46vh;
+    transform: translate(0, 28px);
+  }
+
+  .landmark-panel.is-open {
+    transform: translate(0, 0);
+  }
+
+  .landmark-panel__media {
+    aspect-ratio: 16 / 7;
+  }
+
+  .landmark-panel__content {
+    padding: 14px 18px 18px;
+  }
+
+  .landmark-panel__desc {
+    min-height: 48px;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .landmark-panel {
+    transition: none;
+  }
+}

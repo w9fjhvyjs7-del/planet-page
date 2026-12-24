@@ -5,7 +5,7 @@ import { mergeGeometries, mergeVertices } from '../vendor/addons/utils/BufferGeo
 import { nearestRiver, desertMask } from './terrain.js';
 
 /**
- * 地标落位配置表（本轮仅落位，不注册任何点击 / 详情交互）。
+ * 地标落位配置表（落位 + 点击建筑查看详情的配置来源）。
  *
  * - `direction`: 球面单位方向向量 [x,y,z]，在 planetRoot 的局部坐标里；可直接微调。
  *   也可以用 `lonLat: [经度°, 纬度°]` 代替 direction。
@@ -18,6 +18,8 @@ import { nearestRiver, desertMask } from './terrain.js';
  * - `maxTriangles`: 桌面端网格简化目标；紧凑模式会再乘 compactTriangleFactor。
  * - `cloneOf`: 复用同款已加载 / 已简化的模型几何体（只克隆节点，不重复下载或解析）。
  *   防沙田字格沿草沙边界共 5 处落位，共享 `sand-grid` 的几何体。
+ * - `description`（可选）：点击建筑后详情面板里的简介文字，留空则显示占位文案。
+ * - `image`（可选）：详情面板里的配图地址（相对项目根目录），留空则显示图片占位。
  */
 export const LANDMARK_CONFIG = [
   {
@@ -510,6 +512,7 @@ export function createLandmarks({
     minTreeClearance: null,
   };
   const entryById = new Map();
+  const objectById = new Map();
   const neighbours = [];
   const preparedTemplates = new Map();
 
@@ -525,6 +528,7 @@ export function createLandmarks({
     );
     object.userData.landmarkId = spec.id;
     object.userData.landmarkName = spec.name;
+    objectById.set(spec.id, object);
     landmarkRoot.add(object);
     object.updateMatrixWorld(true);
 
@@ -563,6 +567,8 @@ export function createLandmarks({
       id: spec.id,
       name: spec.name,
       zone: spec.zone,
+      description: spec.description || '',
+      image: spec.image || '',
       source: info.source,
       model: spec.model,
       pendingModel: Boolean(spec.pendingModel),
@@ -810,6 +816,44 @@ export function createLandmarks({
     /** 便于自检与后续扩展的查询；不绑定任何点击事件。 */
     getEntry(id) {
       return entryById.get(id) || null;
+    },
+    /** 取某个地标落位的根节点（用于相机聚焦等后续交互）。 */
+    getObject(id) {
+      return objectById.get(id) || null;
+    },
+    /**
+     * 用射线拾取地标建筑：返回按距离从近到远的命中列表
+     * `[{ entry, object, point, distance }]`，未命中返回空数组。
+     * 只做几何拾取，不处理遮挡（星球遮挡由调用方结合 planetMesh 判断）。
+     */
+    pick(raycaster) {
+      if (!raycaster) return [];
+      landmarkRoot.updateMatrixWorld(true);
+      const intersections = raycaster.intersectObject(landmarkRoot, true);
+      const hits = [];
+      for (const intersection of intersections) {
+        let node = intersection.object;
+        let owner = null;
+        while (node && node !== landmarkRoot) {
+          const landmarkId = node.userData && node.userData.landmarkId;
+          if (landmarkId && entryById.has(landmarkId)) {
+            owner = node;
+            break;
+          }
+          node = node.parent;
+        }
+        if (!owner) continue;
+        const entry = entryById.get(owner.userData.landmarkId);
+        if (!entry) continue;
+        hits.push({
+          entry,
+          object: owner,
+          point: intersection.point.clone(),
+          distance: intersection.distance,
+        });
+      }
+      hits.sort((a, b) => a.distance - b.distance);
+      return hits;
     },
   };
 }

@@ -15,6 +15,7 @@ import {
 } from './terrain.js';
 import { createCharacterNavigation } from './character.js';
 import { createLandmarks } from './landmarks.js';
+import { createLandmarkDetail } from './landmark-detail.js';
 
 /* ================================================================== */
 /* 基础设置                                                             */
@@ -2446,6 +2447,30 @@ const planetStepY = new THREE.Quaternion();
 const planetStepX = new THREE.Quaternion();
 const planetStep = new THREE.Quaternion();
 
+/* ================================================================== */
+/* 点击建筑 → 相机平滑转到建筑正面 + 侧边详情面板                        */
+/* ================================================================== */
+
+const landmarkDetail = createLandmarkDetail({
+  planetRoot,
+  planetMesh,
+  camera,
+  canvas,
+  landmarkSystem,
+  panelEl: document.getElementById('landmark-panel'),
+  reduceMotion,
+  onEngage() {
+    state.velX = 0;
+    state.velY = 0;
+    state.dragging = false;
+    state.dragId = null;
+    state.pinch = null;
+    view.targetYaw = 0;
+    view.targetPitch = 0;
+    canvas.classList.remove('is-dragging');
+  },
+});
+
 function rotatePlanet(angleY, angleX) {
   planetStepY.setFromAxisAngle(Y_AXIS, angleY);
   planetStepX.setFromAxisAngle(X_AXIS, angleX);
@@ -2510,26 +2535,34 @@ canvas.addEventListener('pointerdown', (event) => {
       moved: false,
       multi: false,
     };
-    state.dragging = true;
-    state.dragId = event.pointerId;
     state.pinch = null;
-    state.lastX = event.clientX;
-    state.lastY = event.clientY;
-    state.lastMoveAt = event.timeStamp;
-    state.lastMoveSeenAt = performance.now();
-    state.velX = 0;
-    state.velY = 0;
-    canvas.classList.add('is-dragging');
+    if (landmarkDetail.isEngaged()) {
+      // 聚焦/回景动画期间不响应自由旋转，但仍保留点击，用于切换建筑或关闭详情。
+      state.dragging = false;
+      state.dragId = null;
+    } else {
+      state.dragging = true;
+      state.dragId = event.pointerId;
+      state.lastX = event.clientX;
+      state.lastY = event.clientY;
+      state.lastMoveAt = event.timeStamp;
+      state.lastMoveSeenAt = performance.now();
+      state.velX = 0;
+      state.velY = 0;
+      canvas.classList.add('is-dragging');
+    }
   } else if (state.pointers.size === 2) {
     if (state.tap) state.tap.multi = true;
     state.dragging = false;
     state.dragId = null;
     state.velX = 0;
     state.velY = 0;
-    state.pinch = {
-      distance: pointerDistance(),
-      zoom: state.targetZoom,
-    };
+    state.pinch = landmarkDetail.isEngaged()
+      ? null
+      : {
+          distance: pointerDistance(),
+          zoom: state.targetZoom,
+        };
   }
 });
 
@@ -2642,7 +2675,10 @@ function releasePointer(event) {
     }
     canvas.classList.remove('is-dragging');
   }
-  if (isTap) characterNavigation.handleTap(event.clientX, event.clientY);
+  if (isTap) {
+    const consumed = landmarkDetail.handleTap(event.clientX, event.clientY);
+    if (!consumed) characterNavigation.handleTap(event.clientX, event.clientY);
+  }
 }
 
 canvas.addEventListener('pointerup', releasePointer);
@@ -2653,6 +2689,7 @@ canvas.addEventListener('lostpointercapture', (event) => {
 
 canvas.addEventListener('wheel', (event) => {
   event.preventDefault();
+  if (landmarkDetail.isEngaged()) return;
   const unit = event.deltaMode === 1 ? 22 : event.deltaMode === 2 ? 240 : 1;
   const delta = clamp(event.deltaY * unit, -180, 180);
   state.targetZoom = clamp(
@@ -2669,6 +2706,7 @@ canvas.addEventListener('gesturestart', (event) => {
 });
 canvas.addEventListener('gesturechange', (event) => {
   event.preventDefault();
+  if (landmarkDetail.isEngaged()) return;
   const scale = Math.max(0.01, event.scale || 1);
   state.targetZoom = clamp(gestureStartZoom / scale, MIN_ZOOM, MAX_ZOOM);
 });
@@ -2863,6 +2901,8 @@ function frame(now) {
   const zoomBlend = 1 - Math.exp(-dt * 9);
   state.zoom += (state.targetZoom - state.zoom) * zoomBlend;
   camera.position.set(0, 0, baseDistance * state.zoom);
+  // 建筑聚焦时由详情控制器接管相机位姿（转入 / 停在正面 / 转回）。
+  landmarkDetail.update(dt);
 
   applyViewToRigs();
 
@@ -3121,6 +3161,15 @@ const debug = {
   },
   getLandmarksState() {
     return landmarkSystem.getState();
+  },
+  getLandmarkDetailState() {
+    return landmarkDetail.getState();
+  },
+  focusLandmark(id) {
+    return landmarkDetail.focusById(id);
+  },
+  closeLandmark() {
+    return landmarkDetail.close();
   },
   getCharacterScreenPoint(direction) {
     const d = new THREE.Vector3(direction[0], direction[1], direction[2]).normalize();

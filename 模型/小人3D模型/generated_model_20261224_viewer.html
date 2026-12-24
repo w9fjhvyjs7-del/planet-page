@@ -1,0 +1,107 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>小人三维模型 · 360° 预览</title>
+  <style>
+    :root { color-scheme: light; }
+    * { box-sizing: border-box; }
+    html, body { margin: 0; height: 100%; font-family: -apple-system, BlinkMacSystemFont, "PingFang SC", "Microsoft YaHei", sans-serif; }
+    body {
+      background: radial-gradient(circle at 50% 38%, #ffffff 0%, #f6f4fb 58%, #ebe9f5 100%);
+      color: #2d2a3a; display: flex; flex-direction: column; overflow: hidden;
+    }
+    header {
+      position: absolute; top: 0; left: 0; right: 0; z-index: 5;
+      display: flex; align-items: center; justify-content: space-between;
+      padding: 18px 24px; pointer-events: none;
+    }
+    .title { pointer-events: auto; }
+    .title h1 { margin: 0; font-size: 18px; font-weight: 650; letter-spacing: .02em; }
+    .title p { margin: 4px 0 0; font-size: 12px; color: #77738a; }
+    .badge {
+      pointer-events: auto; font-size: 12px; color: #55607a; background: rgba(255,255,255,.78);
+      border: 1px solid rgba(120,130,170,.16); border-radius: 999px; padding: 7px 14px;
+      backdrop-filter: blur(8px);
+    }
+    model-viewer {
+      width: 100%; flex: 1; min-height: 0; background: transparent;
+      --poster-color: transparent; --progress-bar-color: #4a90e2;
+    }
+    .toolbar {
+      position: absolute; bottom: 22px; left: 50%; transform: translateX(-50%);
+      z-index: 5; display: flex; gap: 8px; align-items: center; flex-wrap: wrap; justify-content: center;
+      background: rgba(255,255,255,.82); border: 1px solid rgba(120,130,170,.18);
+      border-radius: 16px; padding: 8px; backdrop-filter: blur(12px);
+      box-shadow: 0 8px 30px rgba(60,60,100,.09);
+    }
+    button {
+      border: 0; background: transparent; color: #45425a; font: inherit; font-size: 13px;
+      padding: 8px 14px; border-radius: 10px; cursor: pointer; transition: .15s ease;
+    }
+    button:hover { background: #e9eef8; color: #2466b8; }
+    button.active { background: #3d8ce0; color: #fff; }
+    .divider { width: 1px; height: 20px; background: rgba(120,130,170,.22); margin: 0 2px; }
+    .hint { position: absolute; bottom: 82px; left: 0; right: 0; text-align: center; font-size: 12px; color: #8d89a0; pointer-events: none; }
+    @media (max-width: 600px) {
+      header { padding: 14px 16px; }
+      .badge { display: none; }
+      button { padding: 7px 11px; font-size: 12px; }
+    }
+  </style>
+  <script type="module" src="https://ajax.googleapis.com/ajax/libs/model-viewer/3.5.0/model-viewer.min.js"
+          onerror="var s=document.createElement('script');s.type='module';s.src='https://cdn.jsdelivr.net/npm/@google/model-viewer@3.5.0/dist/model-viewer.min.js';document.head.appendChild(s);"></script>
+</head>
+<body>
+  <header>
+    <div class="title">
+      <h1>卡通小男孩 · 三维模型</h1>
+      <p>完整 360° 造型 · 米色棒球帽 / 蓝色背带裤 / 蓝白运动鞋</p>
+    </div>
+    <div class="badge">高 20.0 cm · 宽 8.2 cm · 深 9.7 cm</div>
+  </header>
+
+  <model-viewer id="viewer"
+    src="./boy_character_final.glb"
+    alt="卡通小男孩三维模型"
+    camera-target="0m 0.10m 0m"
+    camera-orbit="22deg 82deg 0.50m"
+    min-camera-orbit="auto auto 0.28m"
+    max-camera-orbit="auto auto 1.20m"
+    field-of-view="28deg"
+    environment-image="neutral"
+    exposure="1.0"
+    shadow-intensity="0.65"
+    shadow-softness="0.85"
+    interaction-prompt="auto"
+    touch-action="pan-y">
+  </model-viewer>
+
+  <div class="hint">拖动旋转 · 滚轮 / 双指缩放 · 右键平移</div>
+  <div class="toolbar">
+    <button data-orbit="0deg 85deg 0.50m" class="active">正面</button>
+    <button data-orbit="90deg 85deg 0.50m">侧面</button>
+    <button data-orbit="180deg 85deg 0.50m">背面</button>
+    <button data-orbit="-45deg 78deg 0.50m">3/4 视角</button>
+    <div class="divider"></div>
+    <button id="rotateBtn">自动旋转</button>
+  </div>
+
+  <script>
+    const viewer = document.getElementById('viewer');
+    const orbitButtons = document.querySelectorAll('button[data-orbit]');
+    orbitButtons.forEach(btn => btn.addEventListener('click', () => {
+      orbitButtons.forEach(b => b.classList.remove('active'));
+      btn.classList.add('active');
+      viewer.cameraOrbit = btn.dataset.orbit;
+      viewer.jumpCameraToGoal();
+    }));
+    const rotateBtn = document.getElementById('rotateBtn');
+    rotateBtn.addEventListener('click', () => {
+      viewer.autoRotate = !viewer.autoRotate;
+      rotateBtn.classList.toggle('active', viewer.autoRotate);
+    });
+  </script>
+</body>
+</html>
