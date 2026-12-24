@@ -1,16 +1,18 @@
 import * as THREE from '../vendor/three.module.min.js';
 
 /**
- * 点击地标建筑 → 相机平滑转到建筑正面 + 侧边详情面板。
+ * 点击地标建筑 → 相机先转到建筑上方并拉近，再慢慢转到建筑正面 + 侧边详情面板。
  *
  * 只依赖 main.js 传入的现成对象：
  * - planetRoot / planetMesh / camera / canvas
  * - landmarkSystem（landmarks.js 提供 pick / getEntry / getObject）
  * - panelEl（index.html 里的详情面板骨架）
  *
- * 相机聚焦思路：相机保持在主场景里自由摆放（不旋转星球），
- * 以建筑世界包围盒中心为基点，沿建筑正面方向（本地 +Z）后退取景，
- * 并用 lerp/slerp 做缓动过渡；关闭时回到聚焦前的相机位姿。
+ * 相机路径分三段：
+ * 1. rise —— 从当前视角平滑移到建筑正上方，俯视建筑；
+ * 2. zoom —— 在上方继续拉近（"放大"）；
+ * 3. orbit —— 绕建筑中心沿球面弧线慢慢转到建筑正前方（本地 +Z）。
+ * 关闭时用一段 lerp/slerp 平滑回到聚焦前的相机位姿。
  */
 
 const ZONE_LABELS = {
@@ -20,9 +22,8 @@ const ZONE_LABELS = {
   river: '河流',
 };
 
-const DEFAULT_DURATION_IN = 0.95;
-const DEFAULT_DURATION_OUT = 0.8;
-const DEFAULT_UP = new THREE.Vector3(0, 1, 0);
+const PHASE_DURATION = { rise: 0.8, zoom: 0.52, orbit: 1.3 };
+const CLOSE_DURATION = 0.8;
 
 function easeInOutCubic(t) {
   return t < 0.5 ? 4 * t * t * t : 1 - Math.pow(-2 * t + 2, 3) / 2;
@@ -54,16 +55,26 @@ export function createLandmarkDetail({
     : null;
   const closeButtonEl = panelEl ? panelEl.querySelector('[data-landmark-close]') : null;
 
-  /** 'idle' 未聚焦 | 'in' 正在转入 | 'focused' 已停在正面 | 'out' 正在转回 */
+  /** 'idle' 未聚焦 | 'in' 正在飞入（上方→放大→绕到正面）| 'focused' 已停在正面 | 'out' 正在转回 */
   let mode = 'idle';
   let currentId = null;
   let currentObject = null;
   let savedPose = null;
 
-  let progress = 0;
-  let duration = DEFAULT_DURATION_IN;
-  const fromPos = new THREE.Vector3();
-  const fromQuat = new THREE.Quaternion();
+  /** 飞入路径的三段 */
+  const legs = [];
+  let legIndex = 0;
+  let legProgress = 0;
+
+  /** 回到原视角的过渡 */
+  let outProgress = 0;
+  let outDuration = CLOSE_DURATION;
+  const outFromPos = new THREE.Vector3();
+  const outFromQuat = new THREE.Quaternion();
+  const outToPos = new THREE.Vector3();
+  const outToQuat = new THREE.Quaternion();
+
+  /** 最终正面机位 */
   const toPos = new THREE.Vector3();
   const toQuat = new THREE.Quaternion();
 
@@ -77,6 +88,9 @@ export function createLandmarkDetail({
   const _target = new THREE.Vector3();
   const _pos = new THREE.Vector3();
   const _matrix = new THREE.Matrix4();
+  const _axisQuat = new THREE.Quaternion();
+  const _dir = new THREE.Vector3();
+  const _upRef = new THREE.Vector3();
 
   function isEngaged() {
     return mode !== 'idle';
@@ -116,15 +130,20 @@ export function createLandmarkDetail({
   }
 
   /* ---------------------------------------------------------------- */
-  /* 根据建筑计算"正面取景"的相机位姿                                   */
+  /* 根据建筑计算三个机位：正上方俯视 → 上方拉近 → 正前方               */
   /* ---------------------------------------------------------------- */
 
-  function computePose(object) {
+  function lookAtQuaternion(eye, target, upRef) {
+    const matrix = new THREE.Matrix4().lookAt(eye, target, upRef);
+    return new THREE.Quaternion().setFromRotationMatrix(matrix);
+  }
+
+  function computePoses(object) {
     planetRoot.updateMatrixWorld(true);
     object.updateMatrixWorld(true);
 
     _box.setFromObject(object);
-    if (_box.isEmpty()) return false;
+    if (_box.isEmpty()) return null;
     _box.getCenter(_center);
     _box.getSize(_size);
 
@@ -167,14 +186,13 @@ export function createLandmarkDetail({
     // 让建筑在可用区域里占大约 60% 的高度 / 宽度，留出呼吸感。
     const distance = clamp(Math.max(fitHeight, fitWidth) * 1.62, 1.05, 9);
 
+    // ---- 最终正面机位 ----
     _pos
       .copy(_center)
       .addScaledVector(_front, distance)
       .addScaledVector(_up, height * 0.22);
 
-    _target
-      .copy(_center)
-      .addScaledVector(_up, height * 0.06);
+    _target.copy(_center).addScaledVector(_up, height * 0.06);
 
     // 把画面里的建筑挪到面板以外的可视区域中心。
     if (narrow) {
@@ -185,10 +203,58 @@ export function createLandmarkDetail({
       _target.addScaledVector(_right, shiftWorld);
     }
 
-    toPos.copy(_pos);
-    _matrix.lookAt(_pos, _target, _up);
-    toQuat.setFromRotationMatrix(_matrix);
-    return true;
+    const frontPos = _pos.clone();
+    const frontTarget = _target.clone();
+    const frontQuat = lookAtQuaternion(_pos, _target, _up);
+
+    // ---- 上方机位：沿建筑本地"上"方向抬高，略微偏向正面，俯视建筑 ----
+    const overheadDir = _up.clone().addScaledVector(_front, 0.14).normalize();
+    const overheadHeight = Math.max(distance * 1.72, 2.3);
+    const overheadPos = _center.clone().addScaledVector(overheadDir, overheadHeight);
+
+    // ---- 上方拉近机位（放大）：沿同一俯视方向再靠近 ----
+    const r0 = overheadHeight * 0.52;
+    const zoomPos = _center.clone().addScaledVector(overheadDir, r0);
+
+    // 俯视 → 正前方的弧线：相机绕建筑中心沿 axis 旋转 angle 角。
+    // 俯视时把"上"参考取成弧线起点对应的方向（约等于建筑背面方向），
+    // 这样整个弧线过程中建筑始终保持在画面中心，且终点自然过渡到建筑正立视角。
+    const endVec = new THREE.Vector3().subVectors(frontPos, _center);
+    const r1 = endVec.length();
+    const endDir = endVec.clone().normalize();
+    const axis = new THREE.Vector3().crossVectors(overheadDir, endDir);
+    const sin = axis.length();
+    const angle = Math.acos(clamp(overheadDir.dot(endDir), -1, 1));
+    if (sin < 1e-6) axis.set(1, 0, 0);
+    else axis.normalize();
+    const upStart = _up
+      .clone()
+      .applyQuaternion(new THREE.Quaternion().setFromAxisAngle(axis, -angle))
+      .normalize();
+
+    const overheadQuat = lookAtQuaternion(overheadPos, _center, upStart);
+    const zoomQuat = lookAtQuaternion(zoomPos, _center, upStart);
+
+    return {
+      center: _center.clone(),
+      overheadPos,
+      overheadQuat,
+      zoomPos,
+      zoomQuat,
+      frontPos,
+      frontQuat,
+      orbit: {
+        center: _center.clone(),
+        startDir: overheadDir,
+        axis,
+        angle,
+        r0,
+        r1,
+        targetStart: _center.clone(),
+        targetEnd: frontTarget,
+        upStart,
+      },
+    };
   }
 
   /* ---------------------------------------------------------------- */
@@ -249,6 +315,53 @@ export function createLandmarkDetail({
   /* 聚焦 / 切换 / 关闭                                                 */
   /* ---------------------------------------------------------------- */
 
+  function buildLegs(poses) {
+    const fast = reduceMotion ? 0.001 : 1;
+    legs.length = 0;
+
+    const startPos = camera.position.clone();
+    const startQuat = camera.quaternion.clone();
+
+    // 第一段：当前视角 → 建筑正上方（俯视）
+    legs.push({
+      kind: 'lerp',
+      fromPos: startPos,
+      fromQuat: startQuat,
+      toPos: poses.overheadPos.clone(),
+      toQuat: poses.overheadQuat.clone(),
+      duration: PHASE_DURATION.rise * fast,
+    });
+
+    // 第二段：在上方继续拉近（放大）
+    legs.push({
+      kind: 'lerp',
+      fromPos: poses.overheadPos.clone(),
+      fromQuat: poses.overheadQuat.clone(),
+      toPos: poses.zoomPos.clone(),
+      toQuat: poses.zoomQuat.clone(),
+      duration: PHASE_DURATION.zoom * fast,
+    });
+
+    // 第三段：绕建筑中心从上方弧线转到正前方
+    const orbit = poses.orbit;
+    legs.push({
+      kind: 'orbit',
+      center: orbit.center.clone(),
+      startDir: orbit.startDir.clone(),
+      axis: orbit.axis.clone(),
+      angle: orbit.angle,
+      r0: orbit.r0,
+      r1: orbit.r1,
+      targetStart: orbit.targetStart.clone(),
+      targetEnd: orbit.targetEnd.clone(),
+      upStart: orbit.upStart.clone(),
+      duration: PHASE_DURATION.orbit * fast,
+    });
+
+    legIndex = 0;
+    legProgress = 0;
+  }
+
   function startFocus(hit, { keepSavedPose = false } = {}) {
     const { entry, object } = hit;
     if (!entry || !object) return false;
@@ -260,12 +373,12 @@ export function createLandmarkDetail({
       };
     }
 
-    if (!computePose(object)) return false;
+    const poses = computePoses(object);
+    if (!poses) return false;
+    toPos.copy(poses.frontPos);
+    toQuat.copy(poses.frontQuat);
+    buildLegs(poses);
 
-    fromPos.copy(camera.position);
-    fromQuat.copy(camera.quaternion);
-    progress = 0;
-    duration = reduceMotion ? 0.001 : DEFAULT_DURATION_IN;
     mode = 'in';
     currentId = entry.id;
     currentObject = object;
@@ -292,13 +405,14 @@ export function createLandmarkDetail({
       currentObject = null;
       return true;
     }
-    fromPos.copy(camera.position);
-    fromQuat.copy(camera.quaternion);
-    toPos.copy(savedPose.position);
-    toQuat.copy(savedPose.quaternion);
-    progress = 0;
-    duration = reduceMotion ? 0.001 : DEFAULT_DURATION_OUT;
+    outFromPos.copy(camera.position);
+    outFromQuat.copy(camera.quaternion);
+    outToPos.copy(savedPose.position);
+    outToQuat.copy(savedPose.quaternion);
+    outProgress = 0;
+    outDuration = reduceMotion ? 0.001 : CLOSE_DURATION;
     mode = 'out';
+    legs.length = 0;
     return true;
   }
 
@@ -332,6 +446,25 @@ export function createLandmarkDetail({
   /* 每帧更新                                                          */
   /* ---------------------------------------------------------------- */
 
+  function applyLeg(leg, t) {
+    if (leg.kind === 'orbit') {
+      _axisQuat.setFromAxisAngle(leg.axis, leg.angle * t);
+      _dir.copy(leg.startDir).applyQuaternion(_axisQuat);
+      camera.position
+        .copy(leg.center)
+        .addScaledVector(_dir, THREE.MathUtils.lerp(leg.r0, leg.r1, t));
+      // 每帧用 lookAt 重建朝向：上方向随弧线一起旋转，目标从建筑中心
+      // 平滑过渡到最终构图目标，保证整个旋转过程建筑始终在画面内。
+      _target.lerpVectors(leg.targetStart, leg.targetEnd, t);
+      _upRef.copy(leg.upStart).applyQuaternion(_axisQuat).normalize();
+      _matrix.lookAt(camera.position, _target, _upRef);
+      camera.quaternion.setFromRotationMatrix(_matrix);
+      return;
+    }
+    camera.position.lerpVectors(leg.fromPos, leg.toPos, t);
+    camera.quaternion.slerpQuaternions(leg.fromQuat, leg.toQuat, t);
+  }
+
   function update(dt) {
     if (mode === 'idle') return false;
 
@@ -341,21 +474,42 @@ export function createLandmarkDetail({
       return true;
     }
 
-    progress = Math.min(1, progress + dt / Math.max(duration, 0.0001));
-    const eased = easeInOutCubic(progress);
-    camera.position.lerpVectors(fromPos, toPos, eased);
-    camera.quaternion.slerpQuaternions(fromQuat, toQuat, eased);
-
-    if (progress >= 1) {
-      camera.position.copy(toPos);
-      camera.quaternion.copy(toQuat);
-      if (mode === 'in') {
-        mode = 'focused';
-      } else if (mode === 'out') {
+    if (mode === 'out') {
+      outProgress = Math.min(1, outProgress + dt / Math.max(outDuration, 0.0001));
+      const eased = easeInOutCubic(outProgress);
+      camera.position.lerpVectors(outFromPos, outToPos, eased);
+      camera.quaternion.slerpQuaternions(outFromQuat, outToQuat, eased);
+      if (outProgress >= 1) {
+        camera.position.copy(outToPos);
+        camera.quaternion.copy(outToQuat);
         mode = 'idle';
         savedPose = null;
         currentId = null;
         currentObject = null;
+      }
+      return true;
+    }
+
+    // mode === 'in'：依次播放"上方 → 放大 → 绕到正面"
+    const leg = legs[legIndex];
+    if (!leg) {
+      camera.position.copy(toPos);
+      camera.quaternion.copy(toQuat);
+      mode = 'focused';
+      return true;
+    }
+
+    legProgress = Math.min(1, legProgress + dt / Math.max(leg.duration, 0.0001));
+    applyLeg(leg, easeInOutCubic(legProgress));
+
+    if (legProgress >= 1) {
+      if (legIndex < legs.length - 1) {
+        legIndex += 1;
+        legProgress = 0;
+      } else {
+        camera.position.copy(toPos);
+        camera.quaternion.copy(toQuat);
+        mode = 'focused';
       }
     }
     return true;
@@ -385,6 +539,7 @@ export function createLandmarkDetail({
         id: currentId,
         hasObject: Boolean(currentObject),
         panelOpen: panelEl ? panelEl.classList.contains('is-open') : false,
+        leg: mode === 'in' ? legIndex : null,
       };
     },
   };
