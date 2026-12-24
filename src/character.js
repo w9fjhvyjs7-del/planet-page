@@ -21,6 +21,7 @@ export function createCharacterNavigation({
   riverAt = null,
   compact = false,
   referenceTreeSize = 0.46,
+  deferModelLoad = false,
 }) {
   const TAU = Math.PI * 2;
   const UP = new THREE.Vector3(0, 1, 0);
@@ -988,41 +989,48 @@ export function createCharacterNavigation({
     metrics.flagRawHeight = info.rawHeight;
   }
 
-  const boyLoader = new GLTFLoader();
-  const boyUrl = new URL('../模型/小人3D模型/boy_character_final.glb', import.meta.url).href;
+  const boyUrl = new URL('../模型/web/boy_character_final.glb', import.meta.url).href;
   const flagUrl = new URL('../模型/红色小旗.glb', import.meta.url).href;
-  boyLoader.load(
-    boyUrl,
-    async (gltf) => {
-      try {
+  let modelsRequested = false;
+  function startLoadingModels() {
+    if (modelsRequested) return;
+    modelsRequested = true;
+    const boyLoader = new GLTFLoader();
+    const flagLoader = new GLTFLoader();
+    boyLoader.load(
+      boyUrl,
+      async (gltf) => {
         try {
-          await MeshoptSimplifier.ready;
-          simplifyCharacterGeometry(gltf.scene);
+          try {
+            await MeshoptSimplifier.ready;
+            simplifyCharacterGeometry(gltf.scene);
+          } catch (error) {
+            console.warn('meshoptimizer 未就绪，继续使用原始小人网格：', error);
+          }
+          metrics.characterSource = 'glb';
+          attachBoy(gltf.scene);
         } catch (error) {
-          console.warn('meshoptimizer 未就绪，继续使用原始小人网格：', error);
+          markCharacterError(error);
         }
-        metrics.characterSource = 'glb';
-        attachBoy(gltf.scene);
-      } catch (error) {
-        markCharacterError(error);
-      }
-    },
-    undefined,
-    markCharacterError,
-  );
-  flagLoader.load(
-    flagUrl,
-    (gltf) => {
-      try {
-        metrics.flagSource = 'glb';
-        attachFlag(gltf.scene);
-      } catch (error) {
-        markFlagError(error);
-      }
-    },
-    undefined,
-    markFlagError,
-  );
+      },
+      undefined,
+      markCharacterError,
+    );
+    flagLoader.load(
+      flagUrl,
+      (gltf) => {
+        try {
+          metrics.flagSource = 'glb';
+          attachFlag(gltf.scene);
+        } catch (error) {
+          markFlagError(error);
+        }
+      },
+      undefined,
+      markFlagError,
+    );
+  }
+  if (!deferModelLoad) startLoadingModels();
 
   /* ---------------------------------------------------------------- */
   /* 点击 → 目标 → 球面 slerp 行走                                     */
@@ -1499,5 +1507,6 @@ export function createCharacterNavigation({
     clearDestination,
     getState,
     screenPointForDirection,
+    startLoadingModels,
   };
 }

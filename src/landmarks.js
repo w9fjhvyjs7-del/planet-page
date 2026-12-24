@@ -27,7 +27,7 @@ export const LANDMARK_CONFIG = [
     id: 'zhongshan-bridge',
     name: '中山桥',
     zone: 'river',
-    model: '模型/中山桥.glb',
+    model: '模型/web/中山桥.glb',
     direction: [-0.774653, -0.563635, 0.286756],
     scale: 0.264,
     yawDeg: 0,
@@ -40,7 +40,7 @@ export const LANDMARK_CONFIG = [
     id: 'yellow-river-mother',
     name: '黄河母亲',
     zone: 'river',
-    model: '模型/黄河母亲.glb',
+    model: '模型/web/黄河母亲.glb',
     // 按标注图 A 圈内重新落位：靠河一侧的上方草地，正面背河。
     direction: [-0.31077, -0.68259, 0.66143],
     scale: 0.432,
@@ -53,7 +53,7 @@ export const LANDMARK_CONFIG = [
     id: 'white-pagoda-hill',
     name: '白塔山',
     zone: 'river',
-    model: '模型/白塔山.glb',
+    model: '模型/web/白塔山.glb',
     direction: [-0.893853, -0.312834, 0.321189],
     // 该 GLB 未归一化：原始高 12.84，此倍率约得 0.316 高、0.48 宽。
     scale: 0.0246,
@@ -65,7 +65,7 @@ export const LANDMARK_CONFIG = [
     id: 'crescent-spring',
     name: '鸣沙山月牙泉',
     zone: 'desert',
-    model: '模型/鸣沙山月牙泉.glb',
+    model: '模型/web/鸣沙山月牙泉.glb',
     direction: [-0.694, 0.338, -0.636],
     scale: 0.432,
     yawDeg: 35,
@@ -95,7 +95,7 @@ export const LANDMARK_CONFIG = [
     id: 'zhangye-danxia',
     name: '张掖七彩丹霞',
     zone: 'desert',
-    model: '模型/张掖七彩丹霞.glb',
+    model: '模型/web/张掖七彩丹霞.glb',
     direction: [0.4305, 0.0073, -0.9026],
     scale: 0.48,
     yawDeg: 110,
@@ -106,7 +106,7 @@ export const LANDMARK_CONFIG = [
     id: 'sand-grid',
     name: '防沙田字格',
     zone: 'desert-edge',
-    model: '模型/防沙田字格.glb',
+    model: '模型/web/防沙田字格.glb',
     direction: [0.219, -0.2066, -0.9536],
     scale: 0.504,
     yawDeg: -16,
@@ -118,7 +118,7 @@ export const LANDMARK_CONFIG = [
     name: '防沙田字格',
     zone: 'desert-edge',
     cloneOf: 'sand-grid',
-    model: '模型/防沙田字格.glb',
+    model: '模型/web/防沙田字格.glb',
     direction: [-0.7481, -0.5022, -0.4337],
     scale: 0.504,
     yawDeg: 28,
@@ -130,7 +130,7 @@ export const LANDMARK_CONFIG = [
     name: '防沙田字格',
     zone: 'desert-edge',
     cloneOf: 'sand-grid',
-    model: '模型/防沙田字格.glb',
+    model: '模型/web/防沙田字格.glb',
     direction: [-0.0558, 0.9629, 0.264],
     scale: 0.504,
     yawDeg: 12,
@@ -151,7 +151,7 @@ export const LANDMARK_CONFIG = [
     id: 'zhagana',
     name: '扎尕那',
     zone: 'grass',
-    model: '模型/扎尕那.glb',
+    model: '模型/web/扎尕那.glb',
     direction: [0.44415, -0.85926, 0.25377],
     scale: 0.552,
     yawDeg: 24,
@@ -162,7 +162,7 @@ export const LANDMARK_CONFIG = [
     id: 'kongtong-temple',
     name: '崆峒山道观',
     zone: 'grass',
-    model: '模型/崆峒山道观.glb',
+    model: '模型/web/崆峒山道观.glb',
     direction: [0.91789, -0.37487, -0.13018],
     scale: 0.552,
     yawDeg: 18,
@@ -173,7 +173,7 @@ export const LANDMARK_CONFIG = [
     id: 'qingyang-old-city',
     name: '庆阳环州故城',
     zone: 'grass',
-    model: '模型/庆阳环州故城.glb',
+    model: '模型/web/庆阳环州故城.glb',
     direction: [0.07883, -0.84413, -0.53031],
     scale: 0.48,
     yawDeg: -24,
@@ -184,7 +184,7 @@ export const LANDMARK_CONFIG = [
     id: 'lanzhou-beef-noodle',
     name: '兰州牛肉面',
     zone: 'grass',
-    model: '模型/兰州牛肉面.glb',
+    model: '模型/web/兰州牛肉面.glb',
     // 图二截图视角下屏幕中央的大片空草地（反投影后取离树 / 石径 / 地标最近的空位）。
     direction: [0.59644, -0.56931, -0.56582],
     scale: 0.5,
@@ -559,6 +559,19 @@ function buildFoundation(spec, footprintRadius, groundColor) {
   return mesh;
 }
 
+/** 同时下载 / 解析的地标数量；首屏已先绘出，剩下的模型并行补齐。 */
+const LANDMARK_LOAD_CONCURRENCY = 3;
+
+/** 短暂让出主线程，避免连续解析模型时长时间占住事件循环。 */
+function yieldToMainFrame() {
+  return new Promise((resolve) => {
+    // 不依赖 requestAnimationFrame / scheduler.yield：在低帧率或后台标签下，
+    // 它们可能要等到下一帧才恢复，反而把地标加载拖慢数倍。setTimeout(0)
+    // 仍会把控制权还给事件循环与绘制，但不会被帧率卡住。
+    setTimeout(resolve, 0);
+  });
+}
+
 export function createLandmarks({
   planetRoot,
   planetRadius,
@@ -568,6 +581,8 @@ export function createLandmarks({
   treeSamples = [],
   groundColorAt = null,
   compact = false,
+  onProgress = null,
+  deferStart = false,
 }) {
   const landmarkRoot = new THREE.Group();
   landmarkRoot.name = 'landmarks';
@@ -575,7 +590,7 @@ export function createLandmarks({
 
   const state = {
     ready: false,
-    loading: true,
+    loading: !deferStart,
     total: LANDMARK_CONFIG.length,
     loaded: 0,
     glbCount: 0,
@@ -866,6 +881,20 @@ export function createLandmarks({
     if (!spec.cloneOf) preparedTemplates.set(spec.id, { info });
   }
 
+  function notifyProgress(spec) {
+    if (typeof onProgress !== 'function') return;
+    try {
+      onProgress({
+        loaded: state.loaded,
+        total: state.total,
+        id: spec.id,
+        name: spec.name,
+      });
+    } catch (error) {
+      console.warn('地标加载进度回调失败：', error);
+    }
+  }
+
   async function loadAll() {
     try {
       try {
@@ -873,9 +902,36 @@ export function createLandmarks({
       } catch (error) {
         console.warn('meshoptimizer 未就绪，地标将保留原网格：', error);
       }
-      for (const spec of LANDMARK_CONFIG) {
+      // 把非 clone 的模型放进并发池：先加载初始镜头（+Z 一侧）能看到的建筑，
+      // 下载并行、解析逐个让出一帧，既不阻塞首屏，也比串行快得多。
+      const rankedPrimary = LANDMARK_CONFIG
+        .map((spec, index) => ({ spec, index, front: resolveDirection(spec).z }))
+        .filter((item) => !item.spec.cloneOf)
+        .sort((a, b) => b.front - a.front || a.index - b.index)
+        .map((item) => item.spec);
+      const cloneSpecs = LANDMARK_CONFIG.filter((spec) => spec.cloneOf);
+
+      let cursor = 0;
+      const worker = async () => {
+        while (cursor < rankedPrimary.length) {
+          const spec = rankedPrimary[cursor];
+          cursor += 1;
+          await loadOne(spec);
+          notifyProgress(spec);
+          await yieldToMainFrame();
+        }
+      };
+      const workerCount = Math.max(1, Math.min(LANDMARK_LOAD_CONCURRENCY, rankedPrimary.length));
+      await Promise.all(Array.from({ length: workerCount }, () => worker()));
+
+      for (const spec of cloneSpecs) {
         await loadOne(spec);
+        notifyProgress(spec);
       }
+
+      // 并发加载顺序打乱了 entries，这里恢复为配置顺序，保证拾取 / 调试输出稳定。
+      const orderIndex = new Map(LANDMARK_CONFIG.map((spec, index) => [spec.id, index]));
+      state.entries.sort((a, b) => (orderIndex.get(a.id) ?? 0) - (orderIndex.get(b.id) ?? 0));
       recordNeighbours();
     } catch (error) {
       console.error('地标加载器初始化失败：', error);
@@ -886,11 +942,20 @@ export function createLandmarks({
     }
   }
 
-  loadAll();
+  let loadPromise = null;
+  function startLoad() {
+    if (!loadPromise) {
+      state.loading = true;
+      loadPromise = loadAll();
+    }
+    return loadPromise;
+  }
+  if (!deferStart) startLoad();
 
   return {
     root: landmarkRoot,
     config: LANDMARK_CONFIG,
+    start: startLoad,
     getState() {
       return {
         ready: state.ready,

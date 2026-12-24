@@ -101,6 +101,16 @@
           </p>
         </div>
       </aside>
+      <div class="boot-screen" id="boot-screen" role="status" aria-live="polite">
+        <div class="boot-screen__orb" aria-hidden="true"></div>
+        <p class="boot-screen__brand">微光星球</p>
+        <p class="boot-screen__hint">正在点亮草地与云朵</p>
+      </div>
+      <div class="load-progress" id="load-progress" role="status" aria-live="polite" hidden>
+        <span class="load-progress__label" id="load-progress-label">地标加载中</span>
+        <span class="load-progress__track" aria-hidden="true"><i class="load-progress__fill" id="load-progress-fill"></i></span>
+        <span class="load-progress__count" id="load-progress-count">0 / 15</span>
+      </div>
       <noscript>需要启用 JavaScript 才能显示 3D 自然星球。</noscript>
     </main>
     <audio id="bgm-audio" src="./音频/minecraft-calm-1.m4a" loop preload="auto"></audio>

@@ -23,6 +23,11 @@ import { createBgm } from './bgm.js';
 /* ================================================================== */
 
 const canvas = document.getElementById('scene');
+const bootScreen = document.getElementById('boot-screen');
+const loadProgress = document.getElementById('load-progress');
+const loadProgressLabel = document.getElementById('load-progress-label');
+const loadProgressFill = document.getElementById('load-progress-fill');
+const loadProgressCount = document.getElementById('load-progress-count');
 const initialWidth = Math.max(1, window.innerWidth);
 const initialHeight = Math.max(1, window.innerHeight);
 const compact =
@@ -94,6 +99,13 @@ const TUNING = {
   starRadius: 68,
 };
 window.WEIGUANG_PLANET_PARAMS = TUNING;
+
+function updateLandmarkProgress({ loaded, total }) {
+  const percent = total > 0 ? Math.round((loaded / total) * 100) : 0;
+  if (loadProgressLabel) loadProgressLabel.textContent = '地标加载中';
+  if (loadProgressCount) loadProgressCount.textContent = `${loaded} / ${total}`;
+  if (loadProgressFill) loadProgressFill.style.width = `${percent}%`;
+}
 
 /* ================================================================== */
 /* 四季系统 · 共享 uniform 与「朝上面积雪」材质注入                        */
@@ -3908,6 +3920,7 @@ const characterNavigation = createCharacterNavigation({
   riverAt: (direction) => nearestRiver(riverField, direction.x, direction.y, direction.z),
   compact,
   referenceTreeSize: TREE_SIZE,
+  deferModelLoad: true,
 });
 
 /* ================================================================== */
@@ -3971,6 +3984,8 @@ const landmarkSystem = createLandmarks({
   treeSamples,
   groundColorAt: landmarkGroundColor,
   compact,
+  deferStart: true,
+  onProgress: updateLandmarkProgress,
 });
 
 /* ================================================================== */
@@ -4413,9 +4428,49 @@ planetRoot.quaternion.copy(INITIAL_QUATERNION);
 let lastFrameTime = performance.now();
 let elapsedTime = 0;
 let firstFrameRendered = false;
+let startupAssetsStarted = false;
+const startupTimes = {
+  firstFrameAt: null,
+  assetsStartedAt: null,
+  landmarksReadyAt: null,
+};
 let lastWindShadowTime = -1;
 let windShadowRefreshCount = 0;
 let windShadowEnabled = true;
+
+/**
+ * 第一帧先让用户看到完整的静态星球；之后的帧再开始下载 / 解析角色与地标。
+ * 模型进里程碑与进度条同步，最后一个地标成功（或兜底）后自动淡出进度显示。
+ */
+function startDeferredAssets() {
+  if (startupAssetsStarted) return;
+  startupAssetsStarted = true;
+  startupTimes.assetsStartedAt = performance.now();
+  if (bootScreen) bootScreen.classList.add('is-hidden');
+  if (loadProgress) loadProgress.hidden = false;
+  const initial = landmarkSystem.getState();
+  updateLandmarkProgress({ loaded: initial.loaded, total: initial.total });
+
+  characterNavigation.startLoadingModels();
+  Promise.resolve(landmarkSystem.start())
+    .then(() => {
+      const stateAfterLoad = landmarkSystem.getState();
+      startupTimes.landmarksReadyAt = performance.now();
+      updateLandmarkProgress({
+        loaded: stateAfterLoad.loaded,
+        total: stateAfterLoad.total,
+      });
+      if (!loadProgress) return;
+      loadProgress.classList.add('is-done');
+      setTimeout(() => {
+        loadProgress.hidden = true;
+      }, reduceMotion ? 0 : 420);
+    })
+    .catch((error) => {
+      console.error('地标延后加载失败：', error);
+      if (loadProgress) loadProgress.hidden = true;
+    });
+}
 
 function monitorPerformance(dt) {
   if (perfWarmup < 45) {
@@ -5509,8 +5564,11 @@ function frame(now) {
 
   if (!firstFrameRendered) {
     firstFrameRendered = true;
+    startupTimes.firstFrameAt = performance.now();
     canvas.classList.add('is-ready');
     if (debug) debug.ready = true;
+    // 下一帧再启动资源管线，确保第一张静态星球已经真正呈现出来。
+    requestAnimationFrame(() => startDeferredAssets());
   }
 }
 
@@ -5720,6 +5778,25 @@ const debug = {
   },
   getLandmarksState() {
     return landmarkSystem.getState();
+  },
+  getLoadingState() {
+    const landmarks = landmarkSystem.getState();
+    const character = characterNavigation.getState();
+    return {
+      ...startupTimes,
+      bootScreenHidden: bootScreen ? bootScreen.classList.contains('is-hidden') : null,
+      loadProgressHidden: loadProgress ? loadProgress.hidden : null,
+      landmarks: {
+        ready: landmarks.ready,
+        loading: landmarks.loading,
+        loaded: landmarks.loaded,
+        total: landmarks.total,
+      },
+      character: {
+        ready: character.ready,
+        source: character.characterSource,
+      },
+    };
   },
   getLandmarkDetailState() {
     return landmarkDetail.getState();

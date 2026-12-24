@@ -39,6 +39,13 @@ python3 -m http.server 4173 --bind 127.0.0.1
 
 ![沙漠沙纹、沙砾与草地花丛近景](./preview/decor.png)
 
+## 最新调整（首屏加速 + 网页版静态部署准备）
+
+- **离线资源优化（`tools/optimize-assets.mjs`）**：原始 `模型/` 约 169 MB，其中 7 个重模型（中山桥、兰州牛肉面、张掖七彩丹霞、鸣沙山月牙泉、扎尕那、防沙田字格、黄河母亲）贴图是 4096 / 2048 PNG、面数 5–50 万；角色 GLB 也有 16.3 MB。现在用 Node + 项目自带 `vendor/addons/meshopt_simplifier.js` 离线把几何简化到各地标原本的 `maxTriangles` 预算、删除未使用顶点，并用 `sips` 把 PNG 贴图压成 2048 / 1024 JPEG，输出到 `模型/web/`；原始 GLB 全部保留在 `模型/` 不覆盖。角色同步离线压到 50,000 面、三张 1024 PBR 贴图，`character.js` 改为读取 `模型/web/boy_character_final.glb`。白塔山、崆峒山道观、庆阳环州故城的无贴图网格也一并精简；莫高窟、嘉峪关、甘肃省博物馆为多网格模型，保持原始文件。重新生成：`node tools/optimize-assets.mjs`。
+- **加载流程（`src/landmarks.js`、`src/character.js`、`src/main.js`）**：新增 HTML/CSS 启动过渡层（`#boot-screen` 星球标志 + 「正在点亮草地与云朵」）。第一帧只渲染静态星球与已有场景，首帧提交后下一帧才启动角色 / 地标下载；角色与地标都延后到此时加载（`deferModelLoad` / `deferStart`），避免 17 MB 角色或模型解析拖慢第一次进入的渲染。地标改为并发池（3 个并发，按初始 `+Z` 镜头可见程度优先），每个模型解析后短暂让出事件循环；clone 模型在主模型全部就绪后再生成，最后把 `entries` 恢复配置顺序。左下角新增地标进度胶囊（「地标加载中 x / 15」+ 进度条），全部就绪后自动淡出；`window.__planetDebug.getLoadingState()` 可查看 `firstFrameAt / assetsStartedAt / landmarksReadyAt` 与加载数量。
+- **收益（同一台 Mac、无头 Edge、禁用缓存重载，详见 `qa/load-perf-baseline.json` / `qa/load-perf-results.json`）**：优化前 15 个 GLB 共 142.4 MB、总下载 144.6 MB，重载到全部地标就绪 11,997 ms；优化后 15 个 GLB 共 20.0 MB、总下载 22.2 MB（约 -85%），重载 2,839 ms，第一帧 1,473 ms，首帧到地标全部就绪 1,040 ms，15/15 真实 GLB、0 错误、0 占位、角色仍为 `glb` 50,000 面。桌面与 390×844 移动端均验证了启动过渡、进度胶囊与场景/详情交互。
+- **部署打包（`tools/build-static-site.mjs` / 双击 `打包网页版.command`）**：生成 `dist/`（45 个文件、约 26 MB，含 `.nojekyll`），只收集页面实际引用的文件：`index.html`、`styles.css`、`favicon.svg`、`src/`、`vendor/`、15 个地标 GLB（含 `模型/web/` 优化版）、`模型/红色小旗.glb`、详情图片、BGM。`dist/` 已加入 `.gitignore`，不上传 Git；把 `dist/` 里的全部内容上传到任意静态托管（GitHub Pages / Netlify / Vercel / 对象存储）即可，所有路径均为相对路径。**不要用 `file://` 双击 `index.html`**（ES Modules 与 GLB fetch 需要 `http(s)://`），本地预览请用 `preview.command` 或 `node tools/build-static-site.mjs` 后起静态服务。重新打包：`node tools/build-static-site.mjs`。
+
 ## 最新调整（新增兰州牛肉面地标 + BGM 循环播放）
 
 - **兰州牛肉面地标**：`src/landmarks.js` 新增 `lanzhou-beef-noodle`（名称「兰州牛肉面」，`zone: grass`，模型 `模型/兰州牛肉面.glb`），落位 `direction: [0.59644, -0.56931, -0.56582]`——即图二截图视角下屏幕正中央的大片空草地，按截图地标位置反投影并避开树、石径、河道与其他地标。`scale: 0.5`（成品高 0.450、宽 0.394、深 0.365，与现有 0.43–0.55 倍地标一致），`yawDeg: 18`，`maxTriangles: 14000`（原始 499,650 三角面 → 13,998）。模型为单网格带 4096 贴图的青花碗牛肉面 + 筷子和圆形木托，沿用既有 `scene` 加载 / Meshopt 简化路径；因碗底自带木托，加 `foundationScale: 0.52` 把同色地基裙边收小到略宽于木托，避免近景出现大片浅色圆斑。

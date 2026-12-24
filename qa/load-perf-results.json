@@ -1,0 +1,232 @@
+{
+  "timestamp": "2026-12-24T17:05:24.251Z",
+  "viewport": {
+    "width": 1440,
+    "height": 900,
+    "dpr": 1,
+    "mobile": false
+  },
+  "cache": "disabled",
+  "reloadReadyWallMs": 2839,
+  "timeline": {
+    "firstFrameAt": 1473,
+    "assetsStartedAt": 1525,
+    "landmarksReadyAt": 2512,
+    "firstFrameToLandmarksMs": 1040,
+    "assetWindowMs": 987
+  },
+  "after": {
+    "loading": {
+      "firstFrameAt": 1472.5,
+      "assetsStartedAt": 1525.2999999821186,
+      "landmarksReadyAt": 2512,
+      "bootScreenHidden": true,
+      "loadProgressHidden": true,
+      "landmarks": {
+        "ready": true,
+        "loading": false,
+        "loaded": 15,
+        "total": 15
+      },
+      "character": {
+        "ready": true,
+        "source": "glb"
+      }
+    },
+    "landmarks": {
+      "loaded": 15,
+      "total": 15,
+      "glbCount": 15,
+      "uniqueModelCount": 13,
+      "placeholderCount": 0,
+      "fallbackCount": 0,
+      "errors": [],
+      "totalTrianglesBefore": 255356,
+      "totalTrianglesAfter": 199115
+    },
+    "character": {
+      "ready": true,
+      "source": "glb",
+      "trianglesBefore": 50000,
+      "trianglesAfter": 50000,
+      "gaitShaderActive": true
+    },
+    "render": {
+      "calls": 53,
+      "triangles": 696619,
+      "pixelRatio": 1
+    },
+    "resources": [
+      {
+        "name": "styles.css",
+        "bytes": 13971,
+        "durationMs": 6
+      },
+      {
+        "name": "main.js",
+        "bytes": 228049,
+        "durationMs": 6
+      },
+      {
+        "name": "minecraft-calm-1.m4a",
+        "bytes": 972539,
+        "durationMs": 18
+      },
+      {
+        "name": "terrain.js",
+        "bytes": 10149,
+        "durationMs": 5
+      },
+      {
+        "name": "three.module.min.js",
+        "bytes": 339208,
+        "durationMs": 9
+      },
+      {
+        "name": "character.js",
+        "bytes": 56001,
+        "durationMs": 5
+      },
+      {
+        "name": "landmarks.js",
+        "bytes": 38001,
+        "durationMs": 6
+      },
+      {
+        "name": "landmark-detail.js",
+        "bytes": 22342,
+        "durationMs": 8
+      },
+      {
+        "name": "bgm.js",
+        "bytes": 5909,
+        "durationMs": 9
+      },
+      {
+        "name": "GLTFLoader.js",
+        "bytes": 115059,
+        "durationMs": 14
+      },
+      {
+        "name": "meshopt_simplifier.js",
+        "bytes": 67971,
+        "durationMs": 14
+      },
+      {
+        "name": "BufferGeometryUtils.js",
+        "bytes": 35859,
+        "durationMs": 13
+      },
+      {
+        "name": "landmark-content.js",
+        "bytes": 11397,
+        "durationMs": 15
+      },
+      {
+        "name": "three.core.min.js",
+        "bytes": 381424,
+        "durationMs": 13
+      },
+      {
+        "name": "boy_character_final.glb",
+        "bytes": 2229372,
+        "durationMs": 26
+      },
+      {
+        "name": "%E7%BA%A2%E8%89%B2%E5%B0%8F%E6%97%97.glb",
+        "bytes": 440180,
+        "durationMs": 6
+      },
+      {
+        "name": "%E7%94%98%E8%82%83%E7%9C%81%E5%8D%9A%E7%89%A9%E9%A6%86.glb",
+        "bytes": 2361520,
+        "durationMs": 27
+      },
+      {
+        "name": "%E9%BB%84%E6%B2%B3%E6%AF%8D%E4%BA%B2.glb",
+        "bytes": 1179736,
+        "durationMs": 7
+      },
+      {
+        "name": "%E7%99%BD%E5%A1%94%E5%B1%B1.glb",
+        "bytes": 901256,
+        "durationMs": 7
+      },
+      {
+        "name": "favicon.svg",
+        "bytes": 777,
+        "durationMs": 2
+      },
+      {
+        "name": "favicon.svg",
+        "bytes": 777,
+        "durationMs": 1
+      },
+      {
+        "name": "%E4%B8%AD%E5%B1%B1%E6%A1%A5.glb",
+        "bytes": 1180504,
+        "durationMs": 9
+      },
+      {
+        "name": "%E6%89%8E%E5%B0%95%E9%82%A3.glb",
+        "bytes": 1109892,
+        "durationMs": 7
+      },
+      {
+        "name": "%E5%B4%86%E5%B3%92%E5%B1%B1%E9%81%93%E8%A7%82.glb",
+        "bytes": 520272,
+        "durationMs": 6
+      },
+      {
+        "name": "%E8%8E%AB%E9%AB%98%E7%AA%9F.glb",
+        "bytes": 2247740,
+        "durationMs": 7
+      },
+      {
+        "name": "%E5%BA%86%E9%98%B3%E7%8E%AF%E5%B7%9E%E6%95%85%E5%9F%8E.glb",
+        "bytes": 542476,
+        "durationMs": 4
+      },
+      {
+        "name": "%E5%85%B0%E5%B7%9E%E7%89%9B%E8%82%89%E9%9D%A2.glb",
+        "bytes": 1585932,
+        "durationMs": 6
+      },
+      {
+        "name": "%E9%B8%A3%E6%B2%99%E5%B1%B1%E6%9C%88%E7%89%99%E6%B3%89.glb",
+        "bytes": 1341408,
+        "durationMs": 6
+      },
+      {
+        "name": "%E5%98%89%E5%B3%AA%E5%85%B3.glb",
+        "bytes": 2955888,
+        "durationMs": 10
+      },
+      {
+        "name": "%E5%BC%A0%E6%8E%96%E4%B8%83%E5%BD%A9%E4%B8%B9%E9%9C%9E.glb",
+        "bytes": 1322804,
+        "durationMs": 5
+      },
+      {
+        "name": "%E9%98%B2%E6%B2%99%E7%94%B0%E5%AD%97%E6%A0%BC.glb",
+        "bytes": 1085268,
+        "durationMs": 4
+      }
+    ],
+    "totalResourceMb": 22.2,
+    "glbPayloadMb": 20,
+    "glbResources": 15
+  },
+  "errorCount": 0,
+  "checks": {
+    "firstFrameBeforeAssets": true,
+    "landmarksLoaded": true,
+    "characterReady": true,
+    "overlaysSettled": true,
+    "glbPayloadUnder30Mb": true,
+    "totalPayloadUnder35Mb": true,
+    "reloadUnder5s": true,
+    "noConsoleErrors": true
+  },
+  "passed": true
+}

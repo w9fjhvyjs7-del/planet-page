@@ -1,0 +1,12 @@
+{
+  "timestamp": "2026-12-25T01:02:00+08:00",
+  "sourceCommit": "8421943",
+  "scenario": "Same Mac/Edge hardware-accelerated headless setup: disable cache, reload http://127.0.0.1:4174/ at 1440×900 DPR1, wait until landmarks ready.",
+  "reloadReadyWallMs": 11997,
+  "glbPayloadMb": 142.4,
+  "totalResourceMb": 144.6,
+  "glbResources": 15,
+  "landmarksLoaded": 15,
+  "note": "Baseline served from a clean git-archive of the pre-optimization commit on port 4174; current build served on 4173.",
+  "afterFile": "load-perf-results.json"
+}
