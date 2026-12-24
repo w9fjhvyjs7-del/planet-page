@@ -15,13 +15,6 @@ import * as THREE from '../vendor/three.module.min.js';
  * 关闭时用一段 lerp/slerp 平滑回到聚焦前的相机位姿。
  */
 
-const ZONE_LABELS = {
-  grass: '草地',
-  desert: '沙漠',
-  'desert-edge': '沙漠边缘',
-  river: '河流',
-};
-
 const PHASE_DURATION = { rise: 0.8, zoom: 0.52, orbit: 1.3 };
 const CLOSE_DURATION = 0.8;
 /** 聚焦后拖动环绕建筑的灵敏度（弧度 / 像素）与俯仰限制 */
@@ -52,7 +45,6 @@ export function createLandmarkDetail({
   const pointer = new THREE.Vector2();
 
   const titleEl = panelEl ? panelEl.querySelector('[data-landmark-title]') : null;
-  const zoneEl = panelEl ? panelEl.querySelector('[data-landmark-zone]') : null;
   const descEl = panelEl ? panelEl.querySelector('[data-landmark-desc]') : null;
   const imageEl = panelEl ? panelEl.querySelector('[data-landmark-image]') : null;
   const imagePlaceholderEl = panelEl
@@ -304,10 +296,6 @@ export function createLandmarkDetail({
   function fillPanel(entry) {
     if (!panelEl) return;
     if (titleEl) titleEl.textContent = entry.name || '未命名地标';
-    if (zoneEl) {
-      const label = ZONE_LABELS[entry.zone] || entry.zone || '地标';
-      zoneEl.textContent = label;
-    }
     if (descEl) {
       const text = (entry.description || '').trim();
       descEl.textContent = text || '简介内容待补充';

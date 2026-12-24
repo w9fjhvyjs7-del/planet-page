@@ -182,20 +182,6 @@ noscript {
   overflow: auto;
 }
 
-.landmark-panel__zone {
-  align-self: flex-start;
-  padding: 3px 12px;
-  border-radius: 999px;
-  background: rgba(71, 148, 118, 0.14);
-  color: #2f7059;
-  font-size: 12px;
-  font-weight: 600;
-  letter-spacing: 0.06em;
-}
-
-.landmark-panel__zone:empty {
-  display: none;
-}
 
 .landmark-panel__title {
   margin: 0;
