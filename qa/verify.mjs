@@ -1,0 +1,394 @@
+import { connectPage, sleep } from './cdp.mjs';
+import { createDesertField, desertMask, createRng, TAU } from '../src/terrain.js';
+import { writeFile } from 'node:fs/promises';
+
+const cdp = await connectPage();
+const results = {};
+
+/* ---------- A. offline 30% single-region desert audit ---------- */
+{
+  const field = createDesertField(0.3, 4096);
+  const rng = createRng(24680);
+  let total = 0;
+  for (let i = 0; i < 50000; i++) {
+    const y = rng() * 2 - 1;
+    const r = Math.sqrt(1 - y * y);
+    const a = rng() * TAU;
+    total += desertMask(field, Math.cos(a) * r, y, Math.sin(a) * r, 0.026);
+  }
+  const rows = 90, cols = 180, mask = new Uint8Array(rows * cols);
+  for (let j = 0; j < rows; j++) {
+    const y = 1 - (2 * (j + 0.5)) / rows, r = Math.sqrt(1 - y * y);
+    for (let i = 0; i < cols; i++) {
+      const a = ((i + 0.5) / cols) * TAU;
+      mask[j * cols + i] = desertMask(field, Math.cos(a) * r, y, Math.sin(a) * r, 0.05) >= 0.5 ? 1 : 0;
+    }
+  }
+  const seen = new Uint8Array(rows * cols), comps = [];
+  for (let s = 0; s < mask.length; s++) {
+    if (!mask[s] || seen[s]) continue;
+    const stack = [s]; let size = 0; seen[s] = 1;
+    while (stack.length) {
+      const k = stack.pop(); size++;
+      const ci = k % cols, cj = Math.floor(k / cols);
+      for (const [di, dj] of [[1,0],[-1,0],[0,1],[0,-1]]) {
+        const ni = (ci + di + cols) % cols, nj = cj + dj;
+        if (nj < 0 || nj >= rows) continue;
+        const nk = nj * cols + ni;
+        if (mask[nk] && !seen[nk]) { seen[nk] = 1; stack.push(nk); }
+      }
+    }
+    comps.push(size);
+  }
+  comps.sort((a, b) => b - a);
+  results.desert = {
+    coverage: +(total / 50000 * 100).toFixed(2),
+    components: comps.length,
+    componentShare: comps.map(s => +(s / (rows * cols) * 100).toFixed(2)),
+    threshold: field.threshold,
+  };
+}
+
+const clearErrors = () => { cdp.events.length = 0; };
+const errors = () => cdp.events.filter(e =>
+  e.method === 'Runtime.exceptionThrown' ||
+  (e.method === 'Log.entryAdded' && e.params.entry.level === 'error') ||
+  (e.method === 'Runtime.consoleAPICalled' && e.params.type === 'error')
+).map(e => e.params.exceptionDetails?.text || e.params.entry?.text || JSON.stringify(e.params.args));
+const readState = () => cdp.evaluate(`({
+  state: window.__planetDebug.getState(),
+  config: window.__planetDebug.getConfig(),
+  layers: window.__planetDebug.getLayerTransforms(),
+  clouds: window.__planetDebug.getCloudState(),
+  surface: window.__planetDebug.getSurfaceCloudState()
+})`);
+const angleBetween = (a, b) => 2 * Math.acos(Math.min(1, Math.abs(a.reduce((s,v,i)=>s+v*b[i],0))));
+const drain = async (label, dx, dy, steps = 12, stepMs = 28, settleMs = 220) => {
+  const x0 = 720, y0 = 450;
+  await cdp.send('Input.dispatchMouseEvent', { type:'mouseMoved', x:x0, y:y0, button:'none', buttons:0 });
+  await cdp.send('Input.dispatchMouseEvent', { type:'mousePressed', x:x0, y:y0, button:'left', buttons:1, clickCount:1 });
+  for (let i = 1; i <= steps; i++) {
+    await cdp.send('Input.dispatchMouseEvent', { type:'mouseMoved', x:x0+dx*i/steps, y:y0+dy*i/steps, button:'left', buttons:1 });
+    await sleep(stepMs);
+  }
+  if (settleMs > 0) await sleep(settleMs);
+};
+
+/* ---------- B. desktop ---------- */
+await cdp.setViewport(1440, 900, { mobile:false, dpr:1 });
+await cdp.send('Emulation.setEmulatedMedia', { features:[{ name:'prefers-reduced-motion', value:'no-preference' }] });
+await cdp.reload(); await sleep(450); clearErrors();
+const d0 = await readState();
+results.cloudAdjustments = {
+  sizeScales: { ...d0.config.params.cloudSizeScale },
+  densityScales: { ...d0.config.params.cloudDensityScale },
+  followValues: {
+    far: d0.clouds.find((c) => c.layer === 'far')?.follow,
+    mid: d0.clouds.find((c) => c.layer === 'mid')?.follow,
+    near: d0.clouds.find((c) => c.layer === 'near')?.follow,
+  },
+};
+results.cloudCounts = {
+  ...d0.config.cloudsByLayer,
+  inside: d0.config.cloudsInsideByLayer,
+  outside: d0.config.cloudsOutsideByLayer,
+  total: d0.config.clouds,
+  puffs: d0.config.cloudPuffs,
+};
+results.renderInfo = {
+  baseDistance: d0.state.baseDistance,
+  render: d0.state.render,
+  config: d0.config,
+};
+results.dom = await cdp.evaluate(`({
+  skyDiv: Boolean(document.querySelector('#sky')),
+  bodyText: document.body.innerText.trim(),
+  visibleTextNodes: [...document.querySelectorAll('body *')].filter(el => el.children.length===0 && el.tagName!=='CANVAS' && el.tagName!=='SCRIPT' && el.getClientRects().length>0 && el.textContent.trim().length>0).length,
+  stageBackgroundImage: getComputedStyle(document.querySelector('.stage')).backgroundImage,
+  bodyBackgroundImage: getComputedStyle(document.body).backgroundImage,
+  canvasAlpha: getComputedStyle(document.querySelector('canvas')).opacity,
+  canvasRect: (()=>{const r=document.querySelector('canvas').getBoundingClientRect();return {x:r.x,y:r.y,w:r.width,h:r.height}})()
+})`);
+results.resources = await cdp.evaluate(`performance.getEntriesByType('resource').map(r=>({name:r.name.split('/').pop(), status:r.responseStatus||0}))`);
+results.resourceOrigins = await cdp.evaluate(`[...new Set(performance.getEntriesByType('resource').map(r=>new URL(r.name).origin))]`);
+await cdp.screenshot('qa/final-desktop-1440.png');
+
+// no auto rotation at rest
+await sleep(1200);
+const dRest = await readState();
+results.restStability = {
+  quaternionDelta: angleBetween(d0.state.quaternion, dRest.state.quaternion),
+  angularVelocity: dRest.state.angularVelocity,
+};
+
+// drag & hold
+await drain('view', 140, 50);
+const dHeld = await readState();
+await cdp.screenshot('qa/final-drag.png');
+const view = dHeld.state.view;
+const yaw = view.yaw, pitch = view.pitch;
+const ratio = (layer) => ({
+  yaw: yaw !== 0 ? +(dHeld.layers[layer][1] / yaw).toFixed(4) : 0,
+  pitch: pitch !== 0 ? +(dHeld.layers[layer][0] / -view.pitch).toFixed(4) : 0,
+});
+results.drag = {
+  view,
+  layerRatios: { sky: ratio('sky'), far: ratio('far'), mid: ratio('mid'), near: ratio('near') },
+  layerTransforms: dHeld.layers,
+  angularVelocityWhileHeld: dHeld.state.angularVelocity,
+  planetQuatDeltaFromRest: angleBetween(d0.state.quaternion, dHeld.state.quaternion),
+  cloudLayers: dHeld.config.cloudsByLayer,
+  surfaceCloudCount: dHeld.config.surfaceClouds,
+};
+results.drag.heldCloudTilt = await cdp.evaluate('window.__planetDebug.getCloudTilt()');
+await cdp.send('Input.dispatchMouseEvent', { type:'mouseReleased', x:860, y:500, button:'left', buttons:0, clickCount:1 });
+const returnSequence = [];
+for (const waitMs of [120, 500, 900, 1200, 1600, 2200]) {
+  await sleep(waitMs);
+  const s = (await readState()).state;
+  returnSequence.push({ waitMs, yaw:+s.view.yaw.toFixed(4), pitch:+s.view.pitch.toFixed(4), targetYaw:+s.view.targetYaw.toFixed(4), targetPitch:+s.view.targetPitch.toFixed(4) });
+}
+const dReturned = await readState();
+await cdp.screenshot('qa/final-return.png');
+results.returnSequence = returnSequence;
+results.returned = { view:dReturned.state.view, angularVelocity:dReturned.state.angularVelocity };
+
+// inertia: release immediately after the last move, then verify planet keeps rotating
+await cdp.evaluate('window.__planetDebug.resetView()');
+await sleep(140);
+{
+  const x0 = 720, y0 = 450, dx = 140, dy = 50;
+  await cdp.send('Input.dispatchMouseEvent', { type:'mouseMoved', x:x0, y:y0, button:'none', buttons:0 });
+  await cdp.send('Input.dispatchMouseEvent', { type:'mousePressed', x:x0, y:y0, button:'left', buttons:1, clickCount:1 });
+  for (let i = 1; i <= 12; i++) {
+    await cdp.send('Input.dispatchMouseEvent', { type:'mouseMoved', x:x0+dx*i/12, y:y0+dy*i/12, button:'left', buttons:1 });
+    await sleep(18);
+  }
+  const beforeRelease = (await readState()).state;
+  await cdp.send('Input.dispatchMouseEvent', { type:'mouseReleased', x:x0+dx, y:y0+dy, button:'left', buttons:0, clickCount:1 });
+  await sleep(60); const i0 = (await readState()).state;
+  await sleep(900); const i1 = (await readState()).state;
+  await sleep(3200); const i2 = (await readState()).state;
+  results.inertia = {
+    dragAngle: angleBetween(d0.state.quaternion, beforeRelease.quaternion),
+    releaseVelocity: beforeRelease.angularVelocity,
+    extraAfter60ms: angleBetween(beforeRelease.quaternion, i0.quaternion),
+    extraAfter960ms: angleBetween(i0.quaternion, i1.quaternion),
+    extraAfter4160ms: angleBetween(i1.quaternion, i2.quaternion),
+    finalVelocity: i2.angularVelocity,
+    finalViewYaw: i2.view.yaw,
+  };
+}
+await cdp.evaluate('window.__planetDebug.resetView()');
+await sleep(160);
+
+// max angle clamp check (and reset)
+await cdp.evaluate('window.__planetDebug.resetView()');
+await sleep(140);
+{
+  const x0 = 420, y0 = 220, dx = 520, dy = 520;
+  await cdp.send('Input.dispatchMouseEvent', { type:'mouseMoved', x:x0, y:y0, button:'none', buttons:0 });
+  await cdp.send('Input.dispatchMouseEvent', { type:'mousePressed', x:x0, y:y0, button:'left', buttons:1, clickCount:1 });
+  for (let i = 1; i <= 16; i++) {
+    await cdp.send('Input.dispatchMouseEvent', { type:'mouseMoved', x:x0+dx*i/16, y:y0+dy*i/16, button:'left', buttons:1 });
+    await sleep(22);
+  }
+  await sleep(200);
+  const dClamp = (await readState()).state;
+  results.clamp = {
+    targetYaw: dClamp.view.targetYaw, targetPitch: dClamp.view.targetPitch,
+    viewYaw: dClamp.view.yaw, viewPitch: dClamp.view.pitch,
+  };
+  await cdp.send('Input.dispatchMouseEvent', { type:'mouseReleased', x:x0+dx, y:y0+dy, button:'left', buttons:0, clickCount:1 });
+  await sleep(140);
+}
+await cdp.evaluate('window.__planetDebug.resetView()');
+await sleep(160);
+
+// background clouds that remain inside the viewport at the extreme parallax angles
+results.cloudVisibility = {};
+for (const [name, yaw, pitch] of [
+  ['rest', 0, 0],
+  ['yawRight', 0.82, 0],
+  ['yawLeft', -0.82, 0],
+  ['pitchUp', 0, 0.48],
+  ['pitchDown', 0, -0.48],
+  ['corner1', 0.82, 0.48],
+  ['corner2', -0.82, 0.48],
+  ['corner3', 0.82, -0.48],
+  ['corner4', -0.82, -0.48],
+]) {
+  results.cloudVisibility[name] = await cdp.evaluate(`(()=>{window.__planetDebug.setView(${yaw},${pitch}); return window.__planetDebug.getVisibleCloudCounts();})()`);
+}
+results.cloudTiltDown = await cdp.evaluate(`(()=>{window.__planetDebug.setView(0,0.3); return window.__planetDebug.getCloudTilt();})()`);
+results.cloudTiltUp = await cdp.evaluate(`(()=>{window.__planetDebug.setView(0,-0.3); return window.__planetDebug.getCloudTilt();})()`);
+await cdp.evaluate('window.__planetDebug.resetView()');
+await sleep(160);
+
+// clouds & particles still drift at rest (world + surface)
+const cA = await readState();
+await sleep(900);
+const cB = await readState();
+results.restDrift = {
+  world: cB.clouds.slice(0, 4).map((c,i) => +(c.x - cA.clouds[i].x).toFixed(3)),
+  surface: angleBetween(cA.surface[0].local, cB.surface[0].local),
+};
+results.desktopErrors = errors();
+
+/* ---------- C. mobile ---------- */
+clearErrors();
+await cdp.setViewport(390, 844, { mobile:true, dpr:2 });
+await cdp.reload(); await sleep(400);
+const m0 = await readState();
+await cdp.screenshot('qa/final-mobile.png');
+results.mobile = {
+  state: m0.state,
+  config: {
+    compact: m0.config.compact, cloudsByLayer: m0.config.cloudsByLayer,
+    surfaceClouds: m0.config.surfaceClouds, starCount: m0.config.starCount,
+    riverSplashes: m0.config.riverSplashes, trees: m0.config.trees,
+  },
+  overflow: await cdp.evaluate(`({iw:innerWidth,ih:innerHeight,sw:document.documentElement.scrollWidth,sh:document.documentElement.scrollHeight})`),
+};
+results.mobile.cloudVisibility = {};
+for (const [name, yaw, pitch] of [
+  ['rest', 0, 0],
+  ['pitchUp', 0, 0.48],
+  ['pitchDown', 0, -0.48],
+  ['corner1', 0.82, 0.48],
+  ['corner2', -0.82, -0.48],
+]) {
+  results.mobile.cloudVisibility[name] = await cdp.evaluate(`(()=>{window.__planetDebug.setView(${yaw},${pitch}); return window.__planetDebug.getVisibleCloudCounts();})()`);
+}
+await cdp.evaluate('window.__planetDebug.resetView()');
+await sleep(120);
+// touch view drag
+await cdp.send('Input.dispatchTouchEvent',{type:'touchStart',touchPoints:[{x:195,y:430,id:1,radiusX:4,radiusY:4,force:1}]});
+for (let i = 1; i <= 8; i++) {
+  await cdp.send('Input.dispatchTouchEvent',{type:'touchMove',touchPoints:[{x:195+i*8,y:430+i*3,id:1,radiusX:4,radiusY:4,force:1}]});
+  await sleep(28);
+}
+await sleep(180);
+const mHeld = await readState();
+await cdp.screenshot('qa/final-mobile-drag.png');
+await cdp.send('Input.dispatchTouchEvent',{type:'touchEnd',touchPoints:[]});
+await sleep(300);
+results.mobile.touchDrag = {
+  view:mHeld.state.view,
+  layers:mHeld.layers,
+  planetAngle: angleBetween(m0.state.quaternion, mHeld.state.quaternion),
+};
+// pinch zoom
+await cdp.evaluate('window.__planetDebug.resetView()');
+await cdp.send('Input.dispatchTouchEvent',{type:'touchStart',touchPoints:[{x:130,y:430,id:1,radiusX:4,radiusY:4,force:1},{x:260,y:430,id:2,radiusX:4,radiusY:4,force:1}]});
+for (let i = 1; i <= 5; i++) {
+  await cdp.send('Input.dispatchTouchEvent',{type:'touchMove',touchPoints:[{x:130-i*5,y:430,id:1,radiusX:4,radiusY:4,force:1},{x:260+i*5,y:430,id:2,radiusX:4,radiusY:4,force:1}]});
+  await sleep(28);
+}
+await cdp.send('Input.dispatchTouchEvent',{type:'touchEnd',touchPoints:[]});
+await sleep(250);
+const mPinch = (await readState()).state;
+results.mobile.pinch = { zoom:+mPinch.zoom.toFixed(3), targetZoom:+mPinch.targetZoom.toFixed(3) };
+results.mobileErrors = errors();
+
+/* ---------- D. extra viewports ---------- */
+results.viewports = {};
+for (const cfg of [
+  {name:'fullhd', w:1920, h:1080, mobile:false, dpr:1, shot:true},
+  {name:'tablet', w:768, h:1024, mobile:true, dpr:2, shot:false},
+  {name:'landscape', w:844, h:390, mobile:true, dpr:2, shot:false},
+  {name:'small', w:360, h:640, mobile:true, dpr:2, shot:false},
+]) {
+  clearErrors();
+  await cdp.setViewport(cfg.w, cfg.h, { mobile:cfg.mobile, dpr:cfg.dpr });
+  await cdp.reload(); await sleep(350);
+  const s = await readState();
+  if (cfg.shot) await cdp.screenshot('qa/final-desktop-1920.png');
+  results.viewports[cfg.name] = {
+    aspect:+s.state.aspect.toFixed(3), baseDistance:+s.state.baseDistance.toFixed(3), compact:s.config.compact,
+    layers:s.config.cloudsByLayer, pixelRatio:s.state.render.pixelRatio,
+    overflow:await cdp.evaluate(`({iw:innerWidth,ih:innerHeight,sw:document.documentElement.scrollWidth,sh:document.documentElement.scrollHeight})`),
+    errors:errors(),
+  };
+}
+
+/* ---------- E. reduced motion ---------- */
+clearErrors();
+await cdp.setViewport(1440, 900, { mobile:false, dpr:1 });
+await cdp.send('Emulation.setEmulatedMedia', { features:[{ name:'prefers-reduced-motion', value:'reduce' }] });
+await cdp.reload(); await sleep(350);
+const rA = await readState(); await sleep(900); const rB = await readState();
+results.reducedMotion = {
+  reduceMotion:rB.config.reduceMotion,
+  restQuaternionDelta: angleBetween(rA.state.quaternion, rB.state.quaternion),
+  restAngularVelocity: rB.state.angularVelocity,
+  errors:errors(),
+};
+await cdp.send('Emulation.setEmulatedMedia', { features:[{ name:'prefers-reduced-motion', value:'no-preference' }] });
+await cdp.setViewport(1440, 900, { mobile:false, dpr:1 });
+await cdp.reload(); await sleep(300);
+
+/* ---------- summary ---------- */
+const exp = results.renderInfo.config.params;
+const checks = {
+  skySphereBackSide: results.renderInfo.config.skyDomeSide === 1,
+  noFlatBackground: results.dom.skyDiv === false && results.dom.stageBackgroundImage === 'none' && results.dom.bodyBackgroundImage === 'none',
+  starfieldPresent: results.renderInfo.config.starCount > 0,
+  desertNear30: Math.abs(results.desert.coverage - 30) < 1.2,
+  desertSingleRegion: results.desert.components === 1,
+  cloudSizesUp10Percent: ['far','mid','near'].every(k => Math.abs(results.cloudAdjustments.sizeScales[k] - 1.1) < 1e-6),
+  rearCloudParallaxDown15Percent:
+    Math.abs(results.cloudAdjustments.followValues.far - 0.1275) < 1e-6 &&
+    Math.abs(results.cloudAdjustments.followValues.mid - 0.2975) < 1e-6 &&
+    Math.abs(results.cloudAdjustments.followValues.near - 0.6) < 1e-6,
+  rearCloudDensityDown5Percent:
+    Math.abs(results.cloudAdjustments.densityScales.far - 0.95) < 1e-6 &&
+    Math.abs(results.cloudAdjustments.densityScales.mid - 0.95) < 1e-6 &&
+    results.cloudAdjustments.densityScales.near === 1,
+  backgroundCloudsIncreased:
+    results.cloudCounts.total >= 37 && results.cloudCounts.puffs >= 343,
+  cloudOffscreenBalance:
+    ['far','mid','near'].every(k =>
+      results.cloudCounts.inside[k] === [13,6,6][['far','mid','near'].indexOf(k)] &&
+      results.cloudCounts.outside[k] === 4),
+  cloudsRemainOnScreenAfterParallax:
+    Object.values(results.cloudVisibility).every(v => v.total >= 16 && v.far >= 10 && v.mid >= 2 && v.near >= 2),
+  outsideCloudsEnterOnPitch:
+    results.cloudVisibility.rest.outsideTotal === 0 &&
+    results.cloudVisibility.pitchUp.outsideTotal >= 5 &&
+    results.cloudVisibility.pitchDown.outsideTotal >= 5 &&
+    ['pitchUp','pitchDown'].every(k => results.cloudVisibility[k].outside.far >= 2 && results.cloudVisibility[k].outside.mid >= 1 && results.cloudVisibility[k].outside.near >= 1) &&
+    ['corner1','corner2','corner3','corner4'].every(k => results.cloudVisibility[k].outsideTotal >= 3),
+  verticalCloudDensityEven:
+    Math.abs(results.cloudVisibility.pitchUp.total - results.cloudVisibility.pitchDown.total) <= 1 &&
+    ['far','mid','near'].every(k => Math.abs(results.cloudVisibility.pitchUp[k] - results.cloudVisibility.pitchDown[k]) <= 1) &&
+    Math.abs(results.cloudVisibility.pitchUp.outsideTotal - results.cloudVisibility.pitchDown.outsideTotal) <= 1,
+  mobileCloudsRemainAfterParallax:
+    Object.values(results.mobile.cloudVisibility).every(v => v.total >= 8 && v.far >= 5),
+  cloudObservationTilt:
+    ['far','mid','near'].every((k,i,a) =>
+      results.cloudTiltDown.net[k] > 0 && results.cloudTiltUp.net[k] < 0 &&
+      results.drag.heldCloudTilt.net[k] > 0 &&
+      (i === 0 || results.cloudTiltDown.net[k] > results.cloudTiltDown.net[a[i-1]]) &&
+      Math.abs(results.cloudTiltDown.net[k] - 0.3 * exp.cloudViewTilt[k]) < 1e-6 &&
+      Math.abs(results.cloudTiltUp.net[k] + 0.3 * exp.cloudViewTilt[k]) < 1e-6),
+  cameraPulledBack15Percent:
+    Math.abs(exp.cameraDistanceScale - 1.587) < 1e-6 &&
+    Math.abs(results.renderInfo.baseDistance - (2 * 1.35 * exp.cameraDistanceScale / Math.tan(17.5 * Math.PI / 180))) < 0.01,
+  followsOrdered: ['sky','far','mid','near'].every((k,i,arr) => i===0 || results.drag.layerRatios[k].yaw > results.drag.layerRatios[arr[i-1]].yaw),
+  followsMatchParams: ['sky','far','mid','near'].every(k => Math.abs(results.drag.layerRatios[k].yaw - exp.follow[({sky:'sky',far:'farCloud',mid:'midCloud',near:'nearCloud'})[k]]) < 0.002),
+  dragReturns: results.returnSequence.every((s,i,a) => i===0 || Math.abs(s.yaw) <= Math.abs(a[i-1].yaw) + 0.002),
+  dragClamped: Math.abs(Math.abs(results.clamp.targetYaw) - exp.maxYawRad) < 0.001 && Math.abs(results.clamp.targetPitch - exp.maxPitchRad) < 0.001,
+  stationaryPlanetAtRest: results.restStability.quaternionDelta < 0.0001,
+  directPlanetDrag: results.drag.planetQuatDeltaFromRest > 0.3,
+  inertiaAfterRelease: results.inertia.extraAfter960ms > 0.01,
+  reducedMotionSafe: results.reducedMotion.reduceMotion === true && results.reducedMotion.restQuaternionDelta < 0.0001 && results.reducedMotion.errors.length === 0,
+  noConsoleErrors: [results.desktopErrors,results.mobileErrors,results.reducedMotion.errors].every(a=>a.length===0) && Object.values(results.viewports).every(v=>v.errors.length===0),
+  noVisibleText: results.dom.bodyText === '' && results.dom.visibleTextNodes === 0,
+  localResourcesOnly: results.resourceOrigins.length === 1 && results.resourceOrigins[0] === 'http://127.0.0.1:4173',
+  noViewportOverflow: results.mobile.overflow.sw === 390 && results.mobile.overflow.sh === 844 && Object.values(results.viewports).every(v=>v.overflow.sw===v.overflow.iw && v.overflow.sh===v.overflow.ih),
+};
+results.checks = checks;
+await writeFile('qa/verification-results.json', JSON.stringify(results,null,2));
+console.log(JSON.stringify({ checks, desert:results.desert, render:results.renderInfo.render, cloudCounts:results.cloudCounts, cloudVisibility:results.cloudVisibility, cloudTiltDown:results.cloudTiltDown, cloudTiltUp:results.cloudTiltUp, restStability:results.restStability, dragView:results.drag.view, planetDragAngle:results.drag.planetQuatDeltaFromRest, ratios:results.drag.layerRatios, inertia:results.inertia, returnSeq:results.returnSequence, mobile:{touchView:results.mobile.touchDrag.view, touchPlanetAngle:results.mobile.touchDrag.planetAngle, pinch:results.mobile.pinch, compact:results.mobile.config.compact}, reduced:results.reducedMotion }, null, 2));
+cdp.close();

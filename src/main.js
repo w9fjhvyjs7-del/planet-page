@@ -1,0 +1,2546 @@
+import * as THREE from '../vendor/three.module.min.js';
+import {
+  TAU,
+  clamp,
+  smoothstep,
+  createRng,
+  fbm3,
+  createRiverField,
+  nearestRiver,
+  riverDirection,
+  riverHalfWidth,
+  terrainSample,
+  createDesertField,
+  desertMask,
+} from './terrain.js';
+
+/* ================================================================== */
+/* 基础设置                                                             */
+/* ================================================================== */
+
+const canvas = document.getElementById('scene');
+const initialWidth = Math.max(1, window.innerWidth);
+const initialHeight = Math.max(1, window.innerHeight);
+const compact =
+  window.matchMedia('(pointer: coarse)').matches || Math.min(initialWidth, initialHeight) < 640;
+const reduceMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+
+/**
+ * 可直接调整的交互与氛围参数。
+ * 跟随系数决定拖动时各层相对视角的偏移量（远慢近快）；云朵数量在刷新后生效。
+ */
+const TUNING = {
+  follow: {
+    sky: 0.05,
+    farCloud: 0.1275, // 0.15 × 0.85，后方云视差减弱 15%
+    midCloud: 0.2975, // 0.35 × 0.85
+    nearCloud: 0.6,
+  },
+  cloudSizeScale: { far: 1.1, mid: 1.1, near: 1.1 }, // 后 / 前方云朵整体放大 10%
+  cloudDensityScale: { far: 0.95, mid: 0.95, near: 1 }, // 后方云团覆盖面积减少 5%
+  cloudCounts: { far: 13, mid: 6, near: 6 }, // 初始视口内的三层背景云
+  cloudOutsideCounts: { far: 2, mid: 2, near: 2 }, // 镜头外上方、下方各增加的云数
+  cloudSpread: { far: 1.16, mid: 1.0 }, // 云层横向分布范围倍率
+  cloudViewTilt: { far: 0.462, mid: 0.748, near: 1.045 }, // 上下观察云朵的俯仰角倍率（上一版 +10%）
+  cameraDistanceScale: 1.587, // 在上一版 1.38 基础上再拉远 15%（1.38 × 1.15）
+  dragSensitivity: 6.2, // 整条视口长边约对应 6.2 rad，与上一版自由旋转手感一致
+  inertiaDecay: 2.6, // 松手后自由旋转的惯性衰减速度
+  damping: 11, // 视角 lerp 阻尼（越大越快）
+  returnSpeed: 1.4, // 松手后的回弹速度
+  maxYawRad: 0.82,
+  maxPitchRad: 0.48,
+  compactCloudFactor: 0.8,
+  surfaceCloudCount: 7,
+  cloudDriftScale: 0.35, // 背景云朵横向漂移整体倍率（调低后云朵更安静）
+  fogDensity: 0.024,
+  fogColor: '#d7ecfa',
+  minZoom: 0.86,
+  maxZoom: 1.22,
+  skyRadius: 92,
+  starRadius: 68,
+};
+window.WEIGUANG_PLANET_PARAMS = TUNING;
+
+const PLANET_RADIUS = 2;
+const CAMERA_FOV = 35;
+const TAN_HALF_FOV = Math.tan(THREE.MathUtils.degToRad(CAMERA_FOV * 0.5));
+const FIT_Y = 1.35;
+const FIT_X = 1.36;
+const MIN_ZOOM = TUNING.minZoom;
+const MAX_ZOOM = TUNING.maxZoom;
+const TREE_SIZE = 0.46;
+
+const UP = new THREE.Vector3(0, 1, 0);
+const X_AXIS = new THREE.Vector3(1, 0, 0);
+const Y_AXIS = new THREE.Vector3(0, 1, 0);
+const IDENTITY_Q = new THREE.Quaternion();
+
+const rng = createRng(0x5eed1a7e);
+
+function randRange(min, max) {
+  return min + (max - min) * rng();
+}
+
+function computeBaseDistance(aspect) {
+  return (
+    Math.max(
+      (PLANET_RADIUS * FIT_Y) / TAN_HALF_FOV,
+      (PLANET_RADIUS * FIT_X) / (TAN_HALF_FOV * aspect),
+    ) * TUNING.cameraDistanceScale
+  );
+}
+
+let aspect = initialWidth / initialHeight;
+let baseDistance = computeBaseDistance(aspect);
+let viewportWidth = initialWidth;
+let viewportHeight = initialHeight;
+let adaptiveScale = 1;
+let qualityReductions = 0;
+let perfWarmup = 0;
+let perfFrames = 0;
+let perfTime = 0;
+const view = {
+  yaw: 0,
+  pitch: 0,
+  targetYaw: 0,
+  targetPitch: 0,
+};
+
+/* ================================================================== */
+/* 渲染器、相机、场景                                                    */
+/* ================================================================== */
+
+let renderer;
+try {
+  renderer = new THREE.WebGLRenderer({
+    canvas,
+    antialias: true,
+    alpha: false,
+    powerPreference: 'high-performance',
+    stencil: false,
+  });
+} catch (error) {
+  console.error('WebGL 初始化失败：', error);
+  throw error;
+}
+
+renderer.setClearColor(0xd7edf9, 1);
+renderer.outputColorSpace = THREE.SRGBColorSpace;
+renderer.toneMapping = THREE.NeutralToneMapping;
+renderer.toneMappingExposure = 1.02;
+renderer.shadowMap.enabled = true;
+renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+renderer.shadowMap.autoUpdate = false;
+
+const scene = new THREE.Scene();
+scene.fog = new THREE.FogExp2(TUNING.fogColor, TUNING.fogDensity);
+const camera = new THREE.PerspectiveCamera(CAMERA_FOV, aspect, 0.1, 260);
+camera.position.set(0, 0, baseDistance);
+
+const planetRoot = new THREE.Group();
+planetRoot.name = 'planet-root';
+scene.add(planetRoot);
+
+/* ================================================================== */
+/* 3D 天空球：从内侧观看的大半径几何体，包含渐变、暖色日光、光晕与星空点云     */
+/* ================================================================== */
+
+const skyRig = new THREE.Group();
+skyRig.name = 'sky-rig';
+scene.add(skyRig);
+
+const skyMaterial = new THREE.ShaderMaterial({
+  side: THREE.BackSide,
+  depthWrite: false,
+  depthTest: false,
+  transparent: false,
+  uniforms: {
+    uColorBottom: { value: new THREE.Color('#fffdf8') },
+    uColorMid: { value: new THREE.Color('#d6eefb') },
+    uColorTop: { value: new THREE.Color('#82c2ef') },
+    uWarm: { value: new THREE.Color('#ffe5cf') },
+    uGlow: { value: new THREE.Color('#fff8e8') },
+    uSunDir: { value: new THREE.Vector3(-0.72, 0.3, -0.63).normalize() },
+    uGlowDir: { value: new THREE.Vector3(-0.08, 0.05, -1).normalize() },
+  },
+  vertexShader: [
+    'varying vec3 vDirection;',
+    'void main() {',
+    '  vDirection = normalize(position);',
+    '  gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);',
+    '}',
+  ].join('\n'),
+  fragmentShader: [
+    'uniform vec3 uColorBottom;',
+    'uniform vec3 uColorMid;',
+    'uniform vec3 uColorTop;',
+    'uniform vec3 uWarm;',
+    'uniform vec3 uGlow;',
+    'uniform vec3 uSunDir;',
+    'uniform vec3 uGlowDir;',
+    'varying vec3 vDirection;',
+    'void main() {',
+    '  vec3 d = normalize(vDirection);',
+    '  float lift = smoothstep(-0.32, 0.34, d.y);',
+    '  vec3 color = mix(uColorBottom, uColorMid, smoothstep(0.05, 0.55, lift));',
+    '  color = mix(color, uColorTop, smoothstep(0.55, 1.0, lift));',
+    '  float sun = pow(max(dot(d, normalize(uSunDir)), 0.0), 4.0);',
+    '  color = mix(color, uWarm, sun * 0.34);',
+    '  float glow = pow(max(dot(d, normalize(uGlowDir)), 0.0), 26.0);',
+    '  glow *= 1.0 - smoothstep(0.04, 0.34, d.y);',
+    '  color = mix(color, uGlow, glow * 0.34);',
+    '  float painted = sin(d.x * 5.0 + d.z * 2.2 + 0.7) * sin(d.y * 4.2 - d.x * 1.4 + 1.2);',
+    '  color += painted * vec3(0.012, 0.015, 0.018);',
+    '  float haze = smoothstep(0.08, -0.28, d.y);',
+    '  color = mix(color, uColorBottom, haze * 0.46);',
+    '  gl_FragColor = vec4(color, 1.0);',
+    '  #include <colorspace_fragment>',
+    '}',
+  ].join('\n'),
+});
+
+const skyDome = new THREE.Mesh(
+  new THREE.SphereGeometry(TUNING.skyRadius, 64, 40),
+  skyMaterial,
+);
+skyDome.name = 'sky-dome';
+skyDome.renderOrder = -20;
+skyDome.frustumCulled = false;
+skyRig.add(skyDome);
+
+function buildStarField() {
+  const count = compact ? 210 : 320;
+  const rngStars = createRng(0x57a45e11);
+  const positions = new Float32Array(count * 3);
+  const sizes = new Float32Array(count);
+  const phases = new Float32Array(count);
+  const colors = new Float32Array(count * 3);
+  const cool = new THREE.Color('#d8ecff');
+  const warm = new THREE.Color('#fff2d8');
+  const color = new THREE.Color();
+
+  for (let i = 0; i < count; i++) {
+    const yShaped = 0.02 + 0.7 * Math.pow(rngStars(), 1.45);
+    const ring = Math.sqrt(Math.max(0, 1 - yShaped * yShaped));
+    const azimuth = rngStars() * TAU;
+    const x = Math.cos(azimuth) * ring;
+    const z = Math.sin(azimuth) * ring;
+    positions[i * 3] = x * TUNING.starRadius;
+    positions[i * 3 + 1] = yShaped * TUNING.starRadius;
+    positions[i * 3 + 2] = z * TUNING.starRadius;
+    sizes[i] = 0.14 + Math.pow(rngStars(), 2) * 0.38;
+    phases[i] = rngStars() * TAU;
+    color.copy(cool).lerp(warm, rngStars() < 0.24 ? 0.55 + rngStars() * 0.35 : rngStars() * 0.16);
+    colors[i * 3] = color.r;
+    colors[i * 3 + 1] = color.g;
+    colors[i * 3 + 2] = color.b;
+  }
+
+  const geometry = new THREE.BufferGeometry();
+  geometry.setAttribute('position', new THREE.BufferAttribute(positions, 3));
+  geometry.setAttribute('aSize', new THREE.BufferAttribute(sizes, 1));
+  geometry.setAttribute('aPhase', new THREE.BufferAttribute(phases, 1));
+  geometry.setAttribute('aColor', new THREE.BufferAttribute(colors, 3));
+  return geometry;
+}
+
+const starMaterial = new THREE.ShaderMaterial({
+  transparent: true,
+  depthWrite: false,
+  depthTest: true,
+  blending: THREE.AdditiveBlending,
+  uniforms: {
+    uTime: { value: 0 },
+    uPointScale: { value: 1200 },
+  },
+  vertexShader: [
+    'attribute float aSize;',
+    'attribute float aPhase;',
+    'attribute vec3 aColor;',
+    'uniform float uTime;',
+    'uniform float uPointScale;',
+    'varying vec3 vColor;',
+    'varying float vTwinkle;',
+    'void main() {',
+    '  vec4 mvPosition = modelViewMatrix * vec4(position, 1.0);',
+    '  gl_Position = projectionMatrix * mvPosition;',
+    '  gl_PointSize = aSize * uPointScale / max(1.0, -mvPosition.z);',
+    '  vTwinkle = 0.64 + 0.36 * sin(uTime * 0.72 + aPhase);',
+    '  vColor = aColor;',
+    '}',
+  ].join('\n'),
+  fragmentShader: [
+    'varying vec3 vColor;',
+    'varying float vTwinkle;',
+    'void main() {',
+    '  vec2 p = gl_PointCoord - 0.5;',
+    '  float d = length(p);',
+    '  float core = smoothstep(0.2, 0.0, d);',
+    '  float halo = exp(-d * d * 22.0) * 0.55;',
+    '  float alpha = clamp(core + halo, 0.0, 1.0) * vTwinkle * 0.86;',
+    '  if (alpha < 0.012) discard;',
+    '  gl_FragColor = vec4(vColor, alpha);',
+    '  #include <colorspace_fragment>',
+    '}',
+  ].join('\n'),
+});
+
+const starField = new THREE.Points(buildStarField(), starMaterial);
+starField.name = 'star-points';
+starField.frustumCulled = false;
+starField.renderOrder = -19;
+skyRig.add(starField);
+
+/* ================================================================== */
+/* 地表：焊接后的二十面体球，二十面体分布均匀，没有极点或接缝             */
+/* ================================================================== */
+
+const riverField = createRiverField(compact ? 300 : 420);
+const desertField = createDesertField(0.3, 4096);
+
+function makeWeldedIcosphere(detail) {
+  const source = new THREE.IcosahedronGeometry(1, detail);
+  const sourcePosition = source.getAttribute('position');
+  const vertices = [];
+  const indices = new Uint32Array(sourcePosition.count);
+  const lookup = new Map();
+
+  for (let i = 0; i < sourcePosition.count; i++) {
+    const x = sourcePosition.getX(i);
+    const y = sourcePosition.getY(i);
+    const z = sourcePosition.getZ(i);
+    const key = `${Math.round(x * 100000)},${Math.round(y * 100000)},${Math.round(z * 100000)}`;
+    let index = lookup.get(key);
+    if (index === undefined) {
+      index = vertices.length / 3;
+      lookup.set(key, index);
+      vertices.push(x, y, z);
+    }
+    indices[i] = index;
+  }
+  source.dispose();
+
+  const geometry = new THREE.BufferGeometry();
+  geometry.setAttribute('position', new THREE.Float32BufferAttribute(vertices, 3));
+  geometry.setIndex(new THREE.BufferAttribute(indices, 1));
+  return geometry;
+}
+
+const grassStops = [
+  { at: 0.0, color: new THREE.Color('#2a8b6b') },
+  { at: 0.18, color: new THREE.Color('#389b63') },
+  { at: 0.38, color: new THREE.Color('#4aac5d') },
+  { at: 0.58, color: new THREE.Color('#5fb758') },
+  { at: 0.76, color: new THREE.Color('#77c356') },
+  { at: 0.9, color: new THREE.Color('#91cb5c') },
+  { at: 1.0, color: new THREE.Color('#add369') },
+];
+const deepGreen = new THREE.Color('#2e8b68');
+const freshLime = new THREE.Color('#8acc5d');
+const hillGlow = new THREE.Color('#c1d56f');
+const bankTint = new THREE.Color('#d7c97e');
+const sandStops = [
+  { at: 0.0, color: new THREE.Color('#a6804b') },
+  { at: 0.22, color: new THREE.Color('#b99354') },
+  { at: 0.45, color: new THREE.Color('#c8a45e') },
+  { at: 0.68, color: new THREE.Color('#d7b670') },
+  { at: 0.86, color: new THREE.Color('#e3c885') },
+  { at: 1.0, color: new THREE.Color('#eed699') },
+];
+const sandShade = new THREE.Color('#a27d49');
+const sandLight = new THREE.Color('#f0d996');
+const oasisBankTint = new THREE.Color('#7ea85e');
+const scrubTint = new THREE.Color('#a6b15c');
+const desertScratch = new THREE.Color();
+
+function gradientColor(stops, t, out) {
+  const scaled = clamp(t, 0, 1) * (stops.length - 1);
+  const lower = Math.min(Math.floor(scaled), stops.length - 2);
+  return out.copy(stops[lower].color).lerp(stops[lower + 1].color, scaled - lower);
+}
+
+/**
+ * 大块渐变地貌由三个低频场决定：
+ * 1) 鲜绿—嫩绿的大陆色带，2) 偏冷或偏深的植被斑块，3) 山丘的暖黄绿高光。
+ */
+function terrainTint(x, y, z, sample, river, dryness, out) {
+  const biome = fbm3(x * 1.32 - 3.2, y * 1.32 + 5.1, z * 1.32 - 1.7, 3, 503);
+  const patch = fbm3(x * 2.05 + 7.6, y * 2.05 - 2.3, z * 2.05 + 4.4, 2, 587);
+  const micro = fbm3(x * 5.6 + 2.7, y * 5.6 - 4.1, z * 5.6 + 9.4, 2, 641);
+
+  gradientColor(grassStops, clamp(0.56 + biome * 1.4, 0, 1), out);
+
+  if (patch < 0) {
+    out.lerp(deepGreen, clamp(-patch * 1.2, 0, 0.34));
+  } else {
+    out.lerp(freshLime, clamp(patch * 1.25, 0, 0.32));
+  }
+  out.lerp(micro >= 0 ? freshLime : deepGreen, clamp(Math.abs(micro) * 0.11, 0, 0.05));
+
+  const hillLight = clamp(
+    sample.hill * 0.38 + smoothstep(0.105, 0.18, sample.baseHeight) * 0.22,
+    0,
+    0.4,
+  );
+  out.lerp(hillGlow, hillLight);
+
+  if (river) {
+    const bank =
+      1 - smoothstep(river.halfWidth + 0.012, river.halfWidth + 0.055, river.angle);
+    out.lerp(bankTint, clamp(bank, 0, 1) * 0.36);
+  }
+
+  if (dryness > 0.001) {
+    const desertColor = desertScratch;
+    const sandField = fbm3(x * 1.9 - 5.2, y * 1.9 + 2.2, z * 1.9 + 7.1, 3, 823);
+    const sandPatch = fbm3(x * 3.1 + 1.6, y * 3.1 - 6.8, z * 3.1 + 3.5, 2, 859);
+    gradientColor(sandStops, clamp(0.54 + sandField * 1.45, 0, 1), desertColor);
+    desertColor.lerp(sandLight, clamp(sandPatch * 0.28, 0, 0.25));
+    desertColor.lerp(sandShade, clamp(-sandPatch * 0.3, 0, 0.24));
+    desertColor.lerp(
+      sandLight,
+      clamp(sample.hill * 0.44 + smoothstep(0.105, 0.18, sample.baseHeight) * 0.22, 0, 0.42),
+    );
+    desertColor.lerp(
+      micro >= 0 ? sandLight : sandShade,
+      clamp(Math.abs(micro) * 0.1, 0, 0.045),
+    );
+    const dunePhase =
+      (x * 0.58 + y * 0.64 + z * 0.5) * 15 + sandField * 5 + sandPatch * 2.2;
+    const dune = Math.sin(dunePhase);
+    const duneMask = 0.45 + 0.55 * smoothstep(-0.18, 0.24, sandPatch);
+    if (dune >= 0) desertColor.lerp(sandLight, dune * 0.15 * duneMask);
+    else desertColor.lerp(sandShade, -dune * 0.115 * duneMask);
+    if (river) {
+      const bank =
+        1 - smoothstep(river.halfWidth + 0.014, river.halfWidth + 0.064, river.angle);
+      desertColor.lerp(oasisBankTint, clamp(bank, 0, 1) * 0.6);
+    }
+    out.lerp(desertColor, dryness);
+    out.lerp(scrubTint, dryness * (1 - dryness) * 4 * 0.18);
+  }
+  return out;
+}
+
+function buildPlanetGeometry() {
+  const geometry = makeWeldedIcosphere(compact ? 40 : 54);
+  const positions = geometry.getAttribute('position');
+  const vertexCount = positions.count;
+  const colors = new Float32Array(vertexCount * 3);
+  const color = new THREE.Color();
+
+  for (let i = 0; i < vertexCount; i++) {
+    const x = positions.getX(i);
+    const y = positions.getY(i);
+    const z = positions.getZ(i);
+    const river = nearestRiver(riverField, x, y, z);
+    const sample = terrainSample(x, y, z, river);
+    const dryness = desertMask(desertField, x, y, z, 0.026);
+    const radius = PLANET_RADIUS + sample.height;
+
+    positions.setXYZ(i, x * radius, y * radius, z * radius);
+    terrainTint(x, y, z, sample, river, dryness, color);
+    colors[i * 3] = color.r;
+    colors[i * 3 + 1] = color.g;
+    colors[i * 3 + 2] = color.b;
+  }
+
+  positions.needsUpdate = true;
+  geometry.setAttribute('color', new THREE.BufferAttribute(colors, 3));
+  geometry.computeVertexNormals();
+  geometry.computeBoundingSphere();
+  return geometry;
+}
+
+const planetMaterial = new THREE.MeshStandardMaterial({
+  color: 0xffffff,
+  vertexColors: true,
+  roughness: 0.93,
+  metalness: 0,
+  fog: false,
+});
+const planetMesh = new THREE.Mesh(buildPlanetGeometry(), planetMaterial);
+planetMesh.name = 'planet-ground';
+planetMesh.castShadow = true;
+planetMesh.receiveShadow = true;
+planetRoot.add(planetMesh);
+
+/* ================================================================== */
+/* 黄河：闭合的球面曲线，加宽的渐变水面，程序化法线波与流动的高光           */
+/* ================================================================== */
+
+function makeRiverNormalTexture(size = 256) {
+  const textureCanvas = document.createElement('canvas');
+  textureCanvas.width = size;
+  textureCanvas.height = size;
+  const context = textureCanvas.getContext('2d');
+  const image = context.createImageData(size, size);
+  const data = image.data;
+
+  const heightAt = (u, v) => {
+    const a = u * TAU;
+    const b = v * TAU;
+    return (
+      0.52 * Math.sin(a * 2 + b * 0.72 + 0.3) +
+      0.28 * Math.sin(a * 3 - b * 1.08 + 1.4) +
+      0.14 * Math.sin(a * 5 + b * 2.0 + 2.2) +
+      0.06 * Math.sin(a * 8 - b * 3.0 + 0.6)
+    );
+  };
+
+  const epsilon = 1 / size;
+  for (let y = 0; y < size; y++) {
+    const v = y / size;
+    for (let x = 0; x < size; x++) {
+      const u = x / size;
+      const dx = heightAt(u + epsilon, v) - heightAt(u - epsilon, v);
+      const dy = heightAt(u, v + epsilon) - heightAt(u, v - epsilon);
+      let nx = -dx * 2.6;
+      let ny = -dy * 2.6;
+      const invLength = 1 / Math.hypot(nx, ny, 1);
+      nx *= invLength;
+      ny *= invLength;
+      const nz = invLength;
+      const offset = (y * size + x) * 4;
+      data[offset] = Math.round((nx * 0.5 + 0.5) * 255);
+      data[offset + 1] = Math.round((ny * 0.5 + 0.5) * 255);
+      data[offset + 2] = Math.round((nz * 0.5 + 0.5) * 255);
+      data[offset + 3] = 255;
+    }
+  }
+  context.putImageData(image, 0, 0);
+
+  const texture = new THREE.CanvasTexture(textureCanvas);
+  texture.wrapS = THREE.RepeatWrapping;
+  texture.wrapT = THREE.RepeatWrapping;
+  texture.repeat.set(5, 1);
+  texture.anisotropy = Math.min(8, renderer.capabilities.getMaxAnisotropy());
+  texture.colorSpace = THREE.NoColorSpace;
+  texture.needsUpdate = true;
+  return texture;
+}
+
+const riverNormalMap = makeRiverNormalTexture();
+
+function makeRiverColorTexture(size = 256) {
+  const textureCanvas = document.createElement('canvas');
+  textureCanvas.width = size;
+  textureCanvas.height = size;
+  const context = textureCanvas.getContext('2d');
+  const image = context.createImageData(size, size);
+  const data = image.data;
+
+  const base = new THREE.Color('#ffe270');
+  const highlight = new THREE.Color('#fff4c3');
+  const deep = new THREE.Color('#f2c24f');
+  const color = new THREE.Color();
+
+  for (let y = 0; y < size; y++) {
+    const v = y / size;
+    const b = v * TAU;
+    for (let x = 0; x < size; x++) {
+      const u = x / size;
+      const a = u * TAU;
+      const waveA = 0.5 + 0.5 * Math.sin(a * 2 + b * 0.72 + 0.3);
+      const waveB = 0.5 + 0.5 * Math.sin(a * 3 - b * 1.08 + 1.4);
+      const waveC = 0.5 + 0.5 * Math.sin(a * 5 + b * 2.0 + 2.2);
+      const tone = waveA * 0.43 + waveB * 0.37 + waveC * 0.2;
+      const glint =
+        Math.pow(Math.max(0, Math.sin(a * 3 - b * 1.3 + 0.8)), 6) *
+        Math.pow(Math.max(0, Math.sin(a * 2 + b * 0.8 + 0.2)), 3);
+
+      color.copy(base);
+      color.lerp(deep, smoothstep(0.48, 0.16, tone) * 0.76);
+      color.lerp(highlight, smoothstep(0.53, 0.81, tone) * 0.94);
+      color.lerp(highlight, clamp(glint * 1.1, 0, 0.72));
+
+      const offset = (y * size + x) * 4;
+      data[offset] = Math.round(clamp(color.r, 0, 1) ** (1 / 2.2) * 255);
+      data[offset + 1] = Math.round(clamp(color.g, 0, 1) ** (1 / 2.2) * 255);
+      data[offset + 2] = Math.round(clamp(color.b, 0, 1) ** (1 / 2.2) * 255);
+      data[offset + 3] = 255;
+    }
+  }
+  context.putImageData(image, 0, 0);
+
+  const texture = new THREE.CanvasTexture(textureCanvas);
+  texture.wrapS = THREE.RepeatWrapping;
+  texture.wrapT = THREE.RepeatWrapping;
+  texture.repeat.set(5, 1);
+  texture.anisotropy = Math.min(8, renderer.capabilities.getMaxAnisotropy());
+  texture.colorSpace = THREE.SRGBColorSpace;
+  texture.needsUpdate = true;
+  return texture;
+}
+
+const riverColorMap = makeRiverColorTexture();
+
+function makeRiverGlintTexture(size = 256) {
+  const textureCanvas = document.createElement('canvas');
+  textureCanvas.width = size;
+  textureCanvas.height = size;
+  const context = textureCanvas.getContext('2d');
+  const image = context.createImageData(size, size);
+  const data = image.data;
+
+  for (let y = 0; y < size; y++) {
+    const v = y / size;
+    const b = v * TAU;
+    const bankFade = smoothstep(0.03, 0.25, v) * smoothstep(0.97, 0.75, v);
+    for (let x = 0; x < size; x++) {
+      const u = x / size;
+      const a = u * TAU;
+      const waveA = Math.sin(a * 3 + Math.sin(b * 2.4 + 0.8) * 1.2 + 0.4);
+      const waveB = Math.sin(a * 6 - b * 3.0 + 1.2 + Math.sin(a * 2 + b) * 0.5);
+      const waveC = Math.sin(a * 10 + b * 4.0 + 0.3);
+      const streakField = smoothstep(0.12, 0.62, waveA * 0.55 + waveB * 0.3 + waveC * 0.15);
+      const crest = Math.pow(Math.max(0, Math.sin(a * 2 + b * 0.7 + 0.5)), 8) * 0.22;
+      const lum = clamp(Math.pow(streakField, 1.3) * bankFade * 0.96 + crest * bankFade, 0, 1);
+      const value = Math.round(lum ** (1 / 2.2) * 255);
+      const offset = (y * size + x) * 4;
+      data[offset] = value;
+      data[offset + 1] = value;
+      data[offset + 2] = value;
+      data[offset + 3] = 255;
+    }
+  }
+  context.putImageData(image, 0, 0);
+
+  const texture = new THREE.CanvasTexture(textureCanvas);
+  texture.wrapS = THREE.RepeatWrapping;
+  texture.wrapT = THREE.RepeatWrapping;
+  texture.repeat.set(6, 1.25);
+  texture.anisotropy = Math.min(8, renderer.capabilities.getMaxAnisotropy());
+  texture.colorSpace = THREE.SRGBColorSpace;
+  texture.needsUpdate = true;
+  return texture;
+}
+
+const riverGlintMap = makeRiverGlintTexture();
+
+function buildRiverGeometry(field) {
+  const samples = field.count;
+  const cross = 6;
+  const columns = samples + 1;
+  const positions = new Float32Array(columns * cross * 3);
+  const colors = new Float32Array(columns * cross * 3);
+  const uvs = new Float32Array(columns * cross * 2);
+  const indices = new Uint32Array(samples * (cross - 1) * 6);
+
+  const centerColor = new THREE.Color('#fffbe8');
+  const middleColor = new THREE.Color('#fff2cd');
+  const edgeColor = new THREE.Color('#f8dca0');
+  const color = new THREE.Color();
+
+  const centerDir = new THREE.Vector3();
+  const edgeDir = new THREE.Vector3();
+  const tangent = new THREE.Vector3();
+  const side = new THREE.Vector3();
+  const p0 = { x: 0, y: 0, z: 0 };
+  const p1 = { x: 0, y: 0, z: 0 };
+  const p2 = { x: 0, y: 0, z: 0 };
+  const tangentDelta = 0.002;
+
+  let vertexCursor = 0;
+  let uvCursor = 0;
+  let colorCursor = 0;
+
+  for (let i = 0; i < columns; i++) {
+    const ringIndex = i % samples;
+    const t = (i / samples) * TAU;
+
+    riverDirection(t, p0);
+    centerDir.set(p0.x, p0.y, p0.z);
+    riverDirection(t + tangentDelta, p1);
+    riverDirection(t - tangentDelta, p2);
+    tangent.set(p1.x - p2.x, p1.y - p2.y, p1.z - p2.z).normalize();
+    side.crossVectors(tangent, centerDir).normalize();
+
+    const width = field.halves[ringIndex];
+    const centerSample = terrainSample(centerDir.x, centerDir.y, centerDir.z, {
+      angle: 0,
+      halfWidth: width,
+    });
+    const waterRadius = PLANET_RADIUS + centerSample.height + 0.02;
+
+    for (let j = 0; j < cross; j++) {
+      const q = j / (cross - 1);
+      const across = q * 2 - 1;
+      const angle = across * width;
+      const ca = Math.cos(angle);
+      const sa = Math.sin(angle);
+      edgeDir
+        .set(
+          centerDir.x * ca + side.x * sa,
+          centerDir.y * ca + side.y * sa,
+          centerDir.z * ca + side.z * sa,
+        )
+        .normalize();
+
+      const crown = (1 - across * across) * 0.006 - 0.003;
+      const radius = waterRadius + crown;
+
+      positions[vertexCursor++] = edgeDir.x * radius;
+      positions[vertexCursor++] = edgeDir.y * radius;
+      positions[vertexCursor++] = edgeDir.z * radius;
+
+      uvs[uvCursor++] = i / samples;
+      uvs[uvCursor++] = q;
+
+      const a = Math.abs(across);
+      if (a < 0.5) {
+        color.copy(centerColor).lerp(middleColor, smoothstep(0, 0.5, a));
+      } else {
+        color.copy(middleColor).lerp(edgeColor, smoothstep(0.5, 1, a));
+      }
+      colors[colorCursor++] = color.r;
+      colors[colorCursor++] = color.g;
+      colors[colorCursor++] = color.b;
+    }
+  }
+
+  let indexCursor = 0;
+  for (let i = 0; i < samples; i++) {
+    for (let j = 0; j < cross - 1; j++) {
+      const a = i * cross + j;
+      const b = (i + 1) * cross + j;
+      const c = i * cross + j + 1;
+      const d = (i + 1) * cross + j + 1;
+      // 朝外的绕序：让星球旋转到任何角度时水面都可见。
+      indices[indexCursor++] = a;
+      indices[indexCursor++] = c;
+      indices[indexCursor++] = b;
+      indices[indexCursor++] = c;
+      indices[indexCursor++] = d;
+      indices[indexCursor++] = b;
+    }
+  }
+
+  const geometry = new THREE.BufferGeometry();
+  geometry.setAttribute('position', new THREE.BufferAttribute(positions, 3));
+  geometry.setAttribute('color', new THREE.BufferAttribute(colors, 3));
+  geometry.setAttribute('uv', new THREE.BufferAttribute(uvs, 2));
+  geometry.setIndex(new THREE.BufferAttribute(indices, 1));
+  geometry.computeVertexNormals();
+  geometry.computeBoundingSphere();
+  return geometry;
+}
+
+const riverMaterial = new THREE.MeshPhysicalMaterial({
+  color: 0xffffff,
+  fog: false,
+  vertexColors: true,
+  map: riverColorMap,
+  roughness: 0.2,
+  metalness: 0.02,
+  normalMap: riverNormalMap,
+  normalScale: new THREE.Vector2(1.5, 1.5),
+  clearcoat: 1,
+  clearcoatRoughness: 0.1,
+  clearcoatNormalMap: riverNormalMap,
+  clearcoatNormalScale: new THREE.Vector2(0.7, 0.7),
+  reflectivity: 0.75,
+  emissive: new THREE.Color('#ffe5a0'),
+  emissiveIntensity: 0.54,
+  emissiveMap: riverGlintMap,
+});
+const riverGeometry = buildRiverGeometry(riverField);
+const riverMesh = new THREE.Mesh(riverGeometry, riverMaterial);
+riverMesh.name = 'yellow-river';
+riverMesh.receiveShadow = true;
+planetRoot.add(riverMesh);
+
+/* 河面碎光与水花：沿水面快速移动的细小高光粒子，随河水一起绕行。 */
+const RIVER_CROSS = 6;
+const splashCount = compact ? 142 : 224;
+const splashRng = createRng(0x5a1a5a11);
+const splashPositions = new Float32Array(splashCount * 3);
+const splashSizes = new Float32Array(splashCount);
+const splashStrengths = new Float32Array(splashCount);
+const splashSeeds = [];
+const riverPositionAttribute = riverGeometry.getAttribute('position');
+
+for (let i = 0; i < splashCount; i++) {
+  const edgeBiased = Math.pow(splashRng(), 0.72);
+  const across = (splashRng() < 0.5 ? -1 : 1) * (0.2 + edgeBiased * 0.68);
+  splashSeeds.push({
+    column: splashRng() * riverField.count,
+    across,
+    speed: riverField.count / (compact ? 56 : 40) * (0.62 + splashRng() * 0.8),
+    phase: splashRng() * TAU,
+    frequency: 1.25 + splashRng() * 2.4,
+    size: 0.015 + Math.pow(splashRng(), 2.2) * 0.037,
+    drift: (splashRng() - 0.5) * 0.24,
+    lift: 0.007 + splashRng() * 0.016,
+  });
+}
+
+const splashGeometry = new THREE.BufferGeometry();
+splashGeometry.setAttribute('position', new THREE.BufferAttribute(splashPositions, 3));
+splashGeometry.setAttribute('aSize', new THREE.BufferAttribute(splashSizes, 1));
+splashGeometry.setAttribute('aStrength', new THREE.BufferAttribute(splashStrengths, 1));
+
+const splashMaterial = new THREE.ShaderMaterial({
+  transparent: true,
+  depthWrite: false,
+  blending: THREE.AdditiveBlending,
+  uniforms: {
+    uPointScale: { value: 1000 },
+    uColor: { value: new THREE.Color('#fff3ca') },
+  },
+  vertexShader: [
+    'attribute float aSize;',
+    'attribute float aStrength;',
+    'varying float vStrength;',
+    'uniform float uPointScale;',
+    'void main() {',
+    '  vec4 mvPosition = modelViewMatrix * vec4(position, 1.0);',
+    '  gl_Position = projectionMatrix * mvPosition;',
+    '  gl_PointSize = aSize * uPointScale / max(0.2, -mvPosition.z);',
+    '  vStrength = aStrength;',
+    '}',
+  ].join('\n'),
+  fragmentShader: [
+    'uniform vec3 uColor;',
+    'varying float vStrength;',
+    'void main() {',
+    '  vec2 p = gl_PointCoord - 0.5;',
+    '  float d = length(p);',
+    '  float core = exp(-d * d * 40.0);',
+    '  float halo = smoothstep(0.5, 0.14, d) * 0.28;',
+    '  float streak = (smoothstep(0.05, 0.0, abs(p.x)) * smoothstep(0.49, 0.12, abs(p.y)) + smoothstep(0.05, 0.0, abs(p.y)) * smoothstep(0.49, 0.12, abs(p.x))) * 0.3;',
+    '  float alpha = clamp(core + halo + streak, 0.0, 1.0) * vStrength;',
+    '  if (alpha < 0.008) discard;',
+    '  gl_FragColor = vec4(uColor, alpha);',
+    '  #include <colorspace_fragment>',
+    '}',
+  ].join('\n'),
+});
+
+const splashMesh = new THREE.Points(splashGeometry, splashMaterial);
+splashMesh.name = 'river-splashes';
+splashMesh.frustumCulled = false;
+splashMesh.renderOrder = 1;
+planetRoot.add(splashMesh);
+
+function updateRiverSplashes(time) {
+  const count = riverField.count;
+  const columns = count + 1;
+  for (let i = 0; i < splashCount; i++) {
+    const seed = splashSeeds[i];
+    let column = (seed.column + time * seed.speed) % count;
+    if (column < 0) column += count;
+    const c0 = Math.floor(column);
+    const cf = column - c0;
+    const c1 = Math.min(c0 + 1, columns - 1);
+
+    const across = clamp(
+      seed.across + seed.drift * Math.sin(time * 0.34 + seed.phase * 0.6),
+      -0.86,
+      0.86,
+    );
+    const q = clamp(across * 0.5 + 0.5, 0.02, 0.98) * (RIVER_CROSS - 1);
+    const j0 = Math.min(Math.floor(q), RIVER_CROSS - 2);
+    const j1 = j0 + 1;
+    const jf = q - j0;
+
+    const i00 = (c0 * RIVER_CROSS + j0) * 3;
+    const i01 = (c0 * RIVER_CROSS + j1) * 3;
+    const i10 = (c1 * RIVER_CROSS + j0) * 3;
+    const i11 = (c1 * RIVER_CROSS + j1) * 3;
+    const p = riverPositionAttribute.array;
+
+    const w00 = (1 - cf) * (1 - jf);
+    const w01 = (1 - cf) * jf;
+    const w10 = cf * (1 - jf);
+    const w11 = cf * jf;
+    const x0 = p[i00] * w00 + p[i01] * w01 + p[i10] * w10 + p[i11] * w11;
+    const y0 = (p[i00 + 1] * w00 + p[i01 + 1] * w01 + p[i10 + 1] * w10 + p[i11 + 1] * w11);
+    const z0 = (p[i00 + 2] * w00 + p[i01 + 2] * w01 + p[i10 + 2] * w10 + p[i11 + 2] * w11);
+
+    const pulse = 0.5 + 0.5 * Math.sin(time * seed.frequency + seed.phase);
+    const flare = Math.pow(pulse, 2.4);
+    const lift = seed.lift + flare * 0.018;
+    const invLength = 1 / Math.max(0.0001, Math.hypot(x0, y0, z0));
+    const lifted = 1 + lift * invLength;
+
+    splashPositions[i * 3] = x0 * lifted;
+    splashPositions[i * 3 + 1] = y0 * lifted;
+    splashPositions[i * 3 + 2] = z0 * lifted;
+    splashSizes[i] = seed.size * (0.6 + flare * 0.62);
+    splashStrengths[i] = 0.18 + flare * 0.82;
+  }
+  splashGeometry.attributes.position.needsUpdate = true;
+  splashGeometry.attributes.aSize.needsUpdate = true;
+  splashGeometry.attributes.aStrength.needsUpdate = true;
+}
+
+updateRiverSplashes(0);
+
+/* ================================================================== */
+/* 树木：圆冠树、松树、细长树；全部通过实例化渲染，根部落在地表法线上         */
+/* ================================================================== */
+
+const blobGeometry = new THREE.IcosahedronGeometry(1, 2);
+const trunkGeometry = new THREE.CylinderGeometry(0.58, 1, 1, 7, 1);
+const pineGeometry = new THREE.ConeGeometry(1, 1, 10, 1, false);
+
+const trunkMaterial = new THREE.MeshStandardMaterial({
+  color: 0xffffff,
+  roughness: 0.94,
+  metalness: 0,
+  fog: false,
+});
+const roundMaterial = new THREE.MeshStandardMaterial({
+  color: 0xffffff,
+  roughness: 0.87,
+  metalness: 0,
+  fog: false,
+});
+const slenderMaterial = new THREE.MeshStandardMaterial({
+  color: 0xffffff,
+  roughness: 0.87,
+  metalness: 0,
+  fog: false,
+});
+const pineMaterial = new THREE.MeshStandardMaterial({
+  color: 0xffffff,
+  roughness: 0.89,
+  metalness: 0,
+  fog: false,
+});
+
+const ROUND_GREENS = ['#4f9e59', '#5ba75b', '#69b25d', '#78bd61', '#84c566', '#549f64'];
+const ROUND_SUN = ['#a9c964', '#b8cf69', '#c5d36e', '#9fc35d'];
+const ROUND_GOLD = ['#e3a94e', '#e8b65b', '#db9d48', '#efc26c'];
+const ROUND_BLUSH = ['#e6a39e', '#efb2a9', '#e99490', '#efbfb2'];
+const PINE_GREENS = ['#2f7f67', '#388a70', '#419676', '#2e7670', '#469378'];
+const SLENDER_GREENS = ['#5ba866', '#68b26c', '#77bc72', '#5ea882', '#86c57b'];
+const TRUNK_BROWNS = ['#815736', '#8d603d', '#966943', '#785035', '#a07149'];
+
+function pickPalette(list) {
+  return new THREE.Color(list[Math.floor(rng() * list.length)]);
+}
+
+function tintVariation(color) {
+  color.lerp(pickPalette(TRUNK_BROWNS), 0.15 + 0.3 * rng());
+  color.multiplyScalar(0.94 + 0.12 * rng());
+  return color;
+}
+
+function pickCrownColor(type, dryness = 0) {
+  let list;
+  if (type === 'pine') {
+    if (dryness > 0.42) list = rng() < 0.55 ? ROUND_SUN : PINE_GREENS;
+    else list = rng() < 0.1 ? ROUND_SUN : PINE_GREENS;
+  } else if (type === 'slender') {
+    if (dryness > 0.42) {
+      const roll = rng();
+      list = roll < 0.48 ? ROUND_GOLD : roll < 0.86 ? ROUND_SUN : ROUND_GREENS;
+    } else {
+      list = rng() < 0.2 ? ROUND_SUN : SLENDER_GREENS;
+    }
+  } else {
+    const roll = rng();
+    if (dryness > 0.42) {
+      if (roll < 0.34) list = ROUND_GREENS;
+      else if (roll < 0.68) list = ROUND_SUN;
+      else if (roll < 0.92) list = ROUND_GOLD;
+      else list = ROUND_BLUSH;
+    } else {
+      if (roll < 0.61) list = ROUND_GREENS;
+      else if (roll < 0.77) list = ROUND_SUN;
+      else if (roll < 0.89) list = ROUND_GOLD;
+      else list = ROUND_BLUSH;
+    }
+  }
+  const color = pickPalette(list);
+  color.lerp(pickPalette(list), 0.2 + 0.5 * rng());
+  color.multiplyScalar(0.94 + 0.12 * rng());
+  return color;
+}
+
+const treeBatches = {
+  trunks: [],
+  round: [],
+  pine: [],
+  slender: [],
+};
+const treeInfo = { round: 0, pine: 0, slender: 0, total: 0 };
+const treeSamples = [];
+
+function pushPuff(batch, anchor, orientation, lx, ly, lz, sx, sy, sz, color) {
+  const position = new THREE.Vector3(lx, ly, lz).applyQuaternion(orientation).add(anchor);
+  const matrix = new THREE.Matrix4().compose(
+    position,
+    orientation,
+    new THREE.Vector3(sx, sy, sz),
+  );
+  batch.push({ matrix, color: color.clone() });
+}
+
+function buildTrees() {
+  const targetCount = compact ? 118 : 140;
+  const candidates = 1800;
+  const minimumAngle = 0.088;
+  const minimumDot = Math.cos(minimumAngle);
+  const acceptedDirs = [];
+
+  // 打乱斐波那契采样点的访问顺序，避免在数量达到目标时只覆盖球面的一小段。
+  const candidateOrder = new Uint16Array(candidates);
+  for (let i = 0; i < candidates; i++) candidateOrder[i] = i;
+  for (let i = candidates - 1; i > 0; i--) {
+    const swap = Math.floor(rng() * (i + 1));
+    const temp = candidateOrder[i];
+    candidateOrder[i] = candidateOrder[swap];
+    candidateOrder[swap] = temp;
+  }
+
+  for (let c = 0; c < candidates && acceptedDirs.length < targetCount; c++) {
+    const i = candidateOrder[c];
+    const y = 1 - (2 * (i + 0.5)) / candidates;
+    const ringRadius = Math.sqrt(Math.max(0, 1 - y * y));
+    const phi = i * 2.399963229728653 + (rng() - 0.5) * 0.14;
+    const dir = new THREE.Vector3(
+      Math.cos(phi) * ringRadius,
+      y,
+      Math.sin(phi) * ringRadius,
+    ).normalize();
+
+    const river = nearestRiver(riverField, dir.x, dir.y, dir.z);
+    if (river.angle < river.halfWidth + 0.09) continue;
+    const dryness = desertMask(desertField, dir.x, dir.y, dir.z, 0.095);
+
+    const cluster = fbm3(
+      dir.x * 1.65 + 4.8,
+      dir.y * 1.65 - 2.1,
+      dir.z * 1.65 + 6.7,
+      2,
+      761,
+    );
+    const acceptance =
+      (0.64 + 0.38 * smoothstep(-0.18, 0.34, cluster)) * (1 - 0.91 * dryness);
+    if (rng() > acceptance) continue;
+
+    let tooClose = false;
+    for (let j = 0; j < acceptedDirs.length; j++) {
+      if (dir.dot(acceptedDirs[j]) > minimumDot) {
+        tooClose = true;
+        break;
+      }
+    }
+    if (tooClose) continue;
+
+    acceptedDirs.push(dir.clone());
+
+    const sample = terrainSample(dir.x, dir.y, dir.z, river);
+    const typeRoll = rng() + (sample.hill > 0.36 ? 0.08 : 0);
+    const type = typeRoll < 0.47 ? 'round' : typeRoll < 0.74 ? 'pine' : 'slender';
+    treeSamples.push({ x: dir.x, y: dir.y, z: dir.z, type });
+
+    const align = new THREE.Quaternion().setFromUnitVectors(UP, dir);
+    const yaw = new THREE.Quaternion().setFromAxisAngle(UP, rng() * TAU);
+    const orientation = align.clone().multiply(yaw);
+    const anchor = dir.clone().multiplyScalar(PLANET_RADIUS + sample.height);
+
+    const trunkColor = tintVariation(pickPalette(TRUNK_BROWNS));
+    const crownColor = pickCrownColor(type, dryness);
+    treeInfo[type] += 1;
+    treeInfo.total += 1;
+
+    let trunkHeight;
+    let trunkRadius;
+
+    if (type === 'round') {
+      const scale = randRange(0.82, 1.15) * TREE_SIZE;
+      trunkHeight = randRange(0.25, 0.32) * scale;
+      trunkRadius = randRange(0.033, 0.043) * scale;
+      const crownRadius = randRange(0.17, 0.214) * scale;
+      const lift = randRange(0.025, 0.06) * scale;
+
+      pushPuff(
+        treeBatches.round,
+        anchor,
+        orientation,
+        0,
+        trunkHeight + crownRadius * 0.82 + lift,
+        0,
+        crownRadius * 1.06,
+        crownRadius * 0.97,
+        crownRadius * 1.04,
+        crownColor,
+      );
+      pushPuff(
+        treeBatches.round,
+        anchor,
+        orientation,
+        -crownRadius * 0.46,
+        trunkHeight + crownRadius * 0.6 + lift,
+        crownRadius * 0.3,
+        crownRadius * 0.76,
+        crownRadius * 0.7,
+        crownRadius * 0.76,
+        crownColor.clone().multiplyScalar(0.95),
+      );
+      pushPuff(
+        treeBatches.round,
+        anchor,
+        orientation,
+        crownRadius * 0.43,
+        trunkHeight + crownRadius * 0.72 + lift,
+        -crownRadius * 0.28,
+        crownRadius * 0.7,
+        crownRadius * 0.66,
+        crownRadius * 0.72,
+        crownColor.clone().multiplyScalar(1.03),
+      );
+      if (rng() < 0.72) {
+        pushPuff(
+          treeBatches.round,
+          anchor,
+          orientation,
+          crownRadius * 0.06,
+          trunkHeight + crownRadius * 1.3 + lift,
+          -crownRadius * 0.08,
+          crownRadius * 0.58,
+          crownRadius * 0.52,
+          crownRadius * 0.56,
+          crownColor.clone().multiplyScalar(1.06),
+        );
+      }
+    } else if (type === 'pine') {
+      const scale = randRange(0.8, 1.04) * TREE_SIZE;
+      trunkHeight = randRange(0.21, 0.27) * scale;
+      trunkRadius = randRange(0.03, 0.038) * scale;
+
+      const tiers = [
+        [0.21, 0.285, 0.128],
+        [0.156, 0.265, 0.302],
+        [0.106, 0.23, 0.453],
+      ];
+      const tierTint = [0.95, 1.015, 1.06];
+      for (let k = 0; k < tiers.length; k++) {
+        const [radius, height, center] = tiers[k];
+        const tierYaw = rng() * 0.85;
+        const tierQuat = align
+          .clone()
+          .multiply(new THREE.Quaternion().setFromAxisAngle(UP, k * 1.63 + tierYaw));
+        const tierCenter = anchor.clone().addScaledVector(dir, trunkHeight + center * scale);
+        const tierMatrix = new THREE.Matrix4().compose(
+          tierCenter,
+          tierQuat,
+          new THREE.Vector3(radius * scale, height * scale, radius * scale),
+        );
+        treeBatches.pine.push({
+          matrix: tierMatrix,
+          color: crownColor.clone().multiplyScalar(tierTint[k]),
+        });
+      }
+    } else {
+      const scale = randRange(0.82, 1.08) * TREE_SIZE;
+      trunkHeight = randRange(0.255, 0.32) * scale;
+      trunkRadius = randRange(0.026, 0.035) * scale;
+      const crownRadius = randRange(0.112, 0.138) * scale;
+      const crownHeight = randRange(0.24, 0.3) * scale;
+
+      pushPuff(
+        treeBatches.slender,
+        anchor,
+        orientation,
+        0,
+        trunkHeight + crownHeight * 0.72,
+        0,
+        crownRadius,
+        crownHeight,
+        crownRadius,
+        crownColor,
+      );
+      pushPuff(
+        treeBatches.slender,
+        anchor,
+        orientation,
+        0,
+        trunkHeight + crownHeight * 0.26,
+        0,
+        crownRadius * 1.06,
+        crownHeight * 0.58,
+        crownRadius * 1.02,
+        crownColor.clone().multiplyScalar(0.95),
+      );
+      pushPuff(
+        treeBatches.slender,
+        anchor,
+        orientation,
+        0,
+        trunkHeight + crownHeight * 1.25,
+        0,
+        crownRadius * 0.62,
+        crownHeight * 0.48,
+        crownRadius * 0.6,
+        crownColor.clone().multiplyScalar(1.05),
+      );
+    }
+
+    const trunkTotalHeight = trunkHeight + 0.06;
+    const trunkPosition = anchor
+      .clone()
+      .addScaledVector(dir, trunkHeight * 0.5 - 0.03);
+    treeBatches.trunks.push({
+      matrix: new THREE.Matrix4().compose(
+        trunkPosition,
+        align,
+        new THREE.Vector3(trunkRadius, trunkTotalHeight, trunkRadius),
+      ),
+      color: trunkColor,
+    });
+  }
+}
+
+buildTrees();
+
+function makeInstancedMesh(geometry, material, items, name) {
+  const mesh = new THREE.InstancedMesh(geometry, material, Math.max(1, items.length));
+  mesh.name = name;
+  for (let i = 0; i < items.length; i++) {
+    mesh.setMatrixAt(i, items[i].matrix);
+    mesh.setColorAt(i, items[i].color);
+  }
+  mesh.count = items.length;
+  mesh.instanceMatrix.needsUpdate = true;
+  if (mesh.instanceColor) mesh.instanceColor.needsUpdate = true;
+  mesh.castShadow = true;
+  mesh.receiveShadow = true;
+  mesh.frustumCulled = false;
+  planetRoot.add(mesh);
+  return mesh;
+}
+
+const trunkMesh = makeInstancedMesh(trunkGeometry, trunkMaterial, treeBatches.trunks, 'tree-trunks');
+const roundCrownMesh = makeInstancedMesh(blobGeometry, roundMaterial, treeBatches.round, 'round-crowns');
+const pineCrownMesh = makeInstancedMesh(pineGeometry, pineMaterial, treeBatches.pine, 'pine-crowns');
+const slenderCrownMesh = makeInstancedMesh(blobGeometry, slenderMaterial, treeBatches.slender, 'slender-crowns');
+
+/* ================================================================== */
+/* 大气光环与光线                                                        */
+/* ================================================================== */
+
+const atmosphereMaterial = new THREE.ShaderMaterial({
+  transparent: true,
+  depthWrite: false,
+  side: THREE.BackSide,
+  blending: THREE.NormalBlending,
+  uniforms: {
+    uTop: { value: new THREE.Color('#76c3f2') },
+    uBottom: { value: new THREE.Color('#cbe8f8') },
+  },
+  vertexShader: [
+    'varying vec3 vWorldNormal;',
+    'varying vec3 vWorldPosition;',
+    'void main() {',
+    '  vec4 worldPosition = modelMatrix * vec4(position, 1.0);',
+    '  vWorldPosition = worldPosition.xyz;',
+    '  vWorldNormal = normalize(mat3(modelMatrix) * normal);',
+    '  gl_Position = projectionMatrix * viewMatrix * worldPosition;',
+    '}',
+  ].join('\n'),
+  fragmentShader: [
+    'uniform vec3 uTop;',
+    'uniform vec3 uBottom;',
+    'varying vec3 vWorldNormal;',
+    'varying vec3 vWorldPosition;',
+    'void main() {',
+    '  vec3 N = normalize(vWorldNormal);',
+    '  vec3 V = normalize(cameraPosition - vWorldPosition);',
+    '  float facing = abs(dot(N, V));',
+    '  float innerFacing = 0.388;',
+    '  float halo = pow(clamp(facing / innerFacing, 0.0, 1.0), 1.55);',
+    '  float vertical = smoothstep(-0.85, 0.85, N.y);',
+    '  vec3 color = mix(uBottom, uTop, vertical);',
+    '  gl_FragColor = vec4(color, halo * 0.74);',
+    '  #include <tonemapping_fragment>',
+    '  #include <colorspace_fragment>',
+    '}',
+  ].join('\n'),
+});
+
+const atmosphereMesh = new THREE.Mesh(
+  new THREE.SphereGeometry(PLANET_RADIUS * 1.085, 64, 48),
+  atmosphereMaterial,
+);
+atmosphereMesh.name = 'atmosphere';
+atmosphereMesh.renderOrder = 2;
+scene.add(atmosphereMesh);
+
+const hemisphereLight = new THREE.HemisphereLight(0xf1f9ff, 0xe7e1c7, 1.55);
+scene.add(hemisphereLight);
+
+const sunLight = new THREE.DirectionalLight(0xfff2dc, 2.22);
+sunLight.position.set(-4.0, 8.2, 5.0);
+sunLight.castShadow = true;
+sunLight.shadow.mapSize.set(compact ? 1024 : 2048, compact ? 1024 : 2048);
+sunLight.shadow.camera.left = -3.7;
+sunLight.shadow.camera.right = 3.7;
+sunLight.shadow.camera.top = 3.7;
+sunLight.shadow.camera.bottom = -3.7;
+sunLight.shadow.camera.near = 1.5;
+sunLight.shadow.camera.far = 18;
+sunLight.shadow.bias = -0.00025;
+sunLight.shadow.normalBias = 0.035;
+sunLight.shadow.intensity = 0.7;
+scene.add(sunLight);
+scene.add(sunLight.target);
+
+const fillLight = new THREE.DirectionalLight(0xc9e2ff, 0.88);
+fillLight.position.set(3.9, -2.0, 5.2);
+scene.add(fillLight);
+
+/* ================================================================== */
+/* 云层：全部由球状云团拼合；后排 / 边缘 / 前景三层，可自然遮挡星球         */
+/* ================================================================== */
+
+const cloudRng = createRng(0xc10d5eed);
+const clouds = [];
+
+function createCloudPuffGeometry(widthSegments, heightSegments) {
+  const geometry = new THREE.SphereGeometry(1, widthSegments, heightSegments);
+  const positions = geometry.getAttribute('position');
+  const colors = new Float32Array(positions.count * 3);
+  const top = new THREE.Color('#ffffff');
+  const bottom = new THREE.Color('#c8dcf4');
+  const color = new THREE.Color();
+  const light = new THREE.Vector3(-0.55, 0.72, 0.42).normalize();
+
+  for (let i = 0; i < positions.count; i++) {
+    const x = positions.getX(i);
+    const y = positions.getY(i);
+    const z = positions.getZ(i);
+    const lambert = x * light.x + y * light.y + z * light.z;
+    const shade = smoothstep(-0.62, 0.7, lambert);
+    color.copy(bottom).lerp(top, shade);
+    colors[i * 3] = color.r;
+    colors[i * 3 + 1] = color.g;
+    colors[i * 3 + 2] = color.b;
+  }
+  geometry.setAttribute('color', new THREE.BufferAttribute(colors, 3));
+  return geometry;
+}
+
+const cloudPuffGeometry = createCloudPuffGeometry(
+  compact ? 12 : 18,
+  compact ? 8 : 12,
+);
+// 自定义的柔和明暗已经写进顶点色，所以云不用再被强方向光切出硬边。
+const cloudMaterial = new THREE.MeshBasicMaterial({
+  color: 0xffffff,
+  vertexColors: true,
+});
+
+const cloudCoolTint = new THREE.Color('#dceaff');
+
+/* 远景 / 中景 / 近景三个独立分组：各自拥有 InstancedMesh 与视差跟随系数。 */
+const cloudLayers = [
+  { key: 'far', follow: TUNING.follow.farCloud, rig: new THREE.Group(), clouds: [], puffs: [], mesh: null },
+  { key: 'mid', follow: TUNING.follow.midCloud, rig: new THREE.Group(), clouds: [], puffs: [], mesh: null },
+  { key: 'near', follow: TUNING.follow.nearCloud, rig: new THREE.Group(), clouds: [], puffs: [], mesh: null },
+];
+for (let i = 0; i < cloudLayers.length; i++) {
+  cloudLayers[i].rig.name = `cloud-rig-${cloudLayers[i].key}`;
+  scene.add(cloudLayers[i].rig);
+}
+
+/** 上下交替、等距分层的纵向坐标，保证屏内云朵数量上下均匀。 */
+function stratifiedCloudV(index, count, maxAbs) {
+  const pairs = Math.floor(count / 2);
+  if (count % 2 === 1 && index === count - 1) return 0;
+  const pairIndex = Math.floor(index / 2);
+  const magnitude = pairs <= 1 ? 0.7 : 0.3 + (0.7 * pairIndex) / (pairs - 1);
+  const sign = (index % 2 === 0 ? 1 : -1) * (pairIndex % 2 === 0 ? 1 : -1);
+  return sign * maxAbs * magnitude;
+}
+
+function buildCloudDefs() {
+  const factor = compact ? TUNING.compactCloudFactor : 1;
+  const counts = {
+    far: Math.max(1, Math.round(TUNING.cloudCounts.far * factor)),
+    mid: Math.max(1, Math.round(TUNING.cloudCounts.mid * factor)),
+    near: Math.max(1, Math.round(TUNING.cloudCounts.near * factor)),
+  };
+  const outsideCounts = {
+    far: Math.max(1, Math.round(TUNING.cloudOutsideCounts.far * factor)),
+    mid: Math.max(1, Math.round(TUNING.cloudOutsideCounts.mid * factor)),
+    near: Math.max(1, Math.round(TUNING.cloudOutsideCounts.near * factor)),
+  };
+  const outsideStep = { far: 0.06, mid: 0.26, near: 0.34 };
+  const outsideBaseV = { far: 1.3, mid: 1.26, near: 1.22 };
+
+  const farRng = createRng(0xfa4c10d5);
+  const far = [];
+  const farTints = ['#eaf5ff', '#e6f2ff', '#f1f8ff', '#e4f0ff'];
+  const farSpread = TUNING.cloudSpread.far;
+  for (let i = 0; i < counts.far; i++) {
+    const u =
+      counts.far === 1 ? 0 : -farSpread + (2 * farSpread * i) / (counts.far - 1);
+    const v = stratifiedCloudV(i, counts.far, 0.72) + (farRng() - 0.5) * 0.06;
+    const z = -6.2 + (0.5 + 0.5 * Math.sin(i * 1.37 + 1.1)) * 2.0 + (farRng() - 0.5) * 0.2;
+    const wf = 0.215 + 0.06 * (0.5 + 0.5 * Math.sin(i * 2.6 + 0.7)) + farRng() * 0.02;
+    const speed =
+      (i % 3 === 1 ? -1 : 1) * (0.006 + 0.0035 * (0.5 + 0.5 * Math.sin(i * 2.9 + 0.2)));
+    far.push({
+      kind: 'far',
+      u,
+      v,
+      z,
+      wf,
+      speed,
+      tint: farTints[i % farTints.length],
+    });
+  }
+
+  const midRng = createRng(0x31d0c10d);
+  const mid = [];
+  const midTints = ['#f0f8ff', '#f5faff', '#edf6ff', '#f7fbff'];
+  for (let i = 0; i < counts.mid; i++) {
+    const side = i % 2 === 0 ? -1 : 1;
+    const tier = Math.floor(i / 2);
+    const u =
+      side * (1.04 - 0.24 * tier) * TUNING.cloudSpread.mid +
+      (midRng() - 0.5) * 0.04;
+    const v = stratifiedCloudV(i, counts.mid, 0.66) + (midRng() - 0.5) * 0.04;
+    const z = -2.75 + Math.sin(i * 1.8 + 0.4) * 0.25 + (midRng() - 0.5) * 0.1;
+    const wf = 0.17 + 0.035 * (0.5 + 0.5 * Math.sin(i * 2.3 + 0.2)) + midRng() * 0.02;
+    const speed = (i % 2 === 0 ? 1 : -1) * (0.006 + midRng() * 0.0035);
+    mid.push({
+      kind: 'mid',
+      u,
+      v,
+      z,
+      wf,
+      speed,
+      tint: midTints[i % midTints.length],
+    });
+  }
+
+  const nearRng = createRng(0x9ea4c10d);
+  const nearSlots = [
+    { start: 'center', px: 0.76, py: 0.62, pw: 0.58, speed: 0.022 },
+    { start: 'center', px: -0.74, py: -0.6, pw: 0.58, speed: -0.016 },
+    { start: 'left', py: 0.56, pw: 0.52, speed: 0.02 },
+    { start: 'right', py: -0.64, pw: 0.5, speed: -0.018 },
+    { start: 'center', px: -0.7, py: 0.6, pw: 0.46, speed: 0.015 },
+    { start: 'center', px: 0.72, py: -0.6, pw: 0.46, speed: -0.014 },
+    { start: 'left', py: -0.54, pw: 0.44, speed: 0.016 },
+    { start: 'right', py: 0.56, pw: 0.44, speed: -0.015 },
+  ];
+  const near = [];
+  for (let i = 0; i < counts.near; i++) {
+    const slot = nearSlots[i % nearSlots.length];
+    const def = {
+      kind: 'near',
+      z: 3.2 + ((i * 0.618 + 0.15) % 1) * 0.8 + (nearRng() - 0.5) * 0.08,
+      pw: slot.pw * (0.92 + nearRng() * 0.16),
+      py: slot.py + (nearRng() - 0.5) * 0.05,
+      speed: slot.speed * (0.9 + nearRng() * 0.2),
+      start: slot.start,
+      tint: '#ffffff',
+    };
+    if (slot.start === 'center') {
+      def.px = slot.px + (nearRng() - 0.5) * 0.05;
+    }
+    near.push(def);
+  }
+
+  /*
+   * 镜头外上方 / 下方各补一组云：静止时在视口外，视角上下移动时从对应一侧进入。
+   * 上下两侧数量相等、横向等距镜像，纵向依次错开，保证进入过程连续且密度均匀。
+   */
+  for (const side of [1, -1]) {
+    for (let j = 0; j < outsideCounts.far; j++) {
+      const uBase =
+        outsideCounts.far === 1 ? 0 : -0.62 + (1.24 * j) / (outsideCounts.far - 1);
+      far.push({
+        kind: 'far',
+        outside: true,
+        u: (side === 1 ? uBase : -uBase) + (farRng() - 0.5) * 0.05,
+        v: side * (outsideBaseV.far + j * outsideStep.far + (farRng() - 0.5) * 0.015),
+        z: -6.15 + farRng() * 1.95,
+        wf: 0.215 + farRng() * 0.05,
+        speed: (side === 1 ? 1 : -1) * (0.006 + farRng() * 0.0035),
+        tint: farTints[(j + (side === 1 ? 0 : 2)) % farTints.length],
+      });
+    }
+    for (let j = 0; j < outsideCounts.mid; j++) {
+      const uBase =
+        outsideCounts.mid === 1 ? 0 : -0.62 + (1.24 * j) / (outsideCounts.mid - 1);
+      mid.push({
+        kind: 'mid',
+        outside: true,
+        u: (side === 1 ? uBase : -uBase) + (midRng() - 0.5) * 0.05,
+        v: side * (outsideBaseV.mid + j * outsideStep.mid + (midRng() - 0.5) * 0.025),
+        z: -2.9 + midRng() * 0.4,
+        wf: 0.17 + midRng() * 0.04,
+        speed: (side === 1 ? 1 : -1) * (0.006 + midRng() * 0.0035),
+        tint: midTints[(j + (side === 1 ? 1 : 3)) % midTints.length],
+      });
+    }
+    for (let j = 0; j < outsideCounts.near; j++) {
+      const uBase =
+        outsideCounts.near === 1 ? 0 : -0.38 + (0.76 * j) / (outsideCounts.near - 1);
+      near.push({
+        kind: 'near',
+        outside: true,
+        u: (side === 1 ? uBase : -uBase) + (nearRng() - 0.5) * 0.06,
+        v: side * (outsideBaseV.near + j * outsideStep.near + (nearRng() - 0.5) * 0.02),
+        z: 3.2 + nearRng() * 0.75,
+        pw: 0.5 + nearRng() * 0.06,
+        speed: (side === 1 ? 1 : -1) * (0.018 + nearRng() * 0.004),
+        start: 'center',
+        tint: '#ffffff',
+      });
+    }
+  }
+
+  return { far, mid, near };
+}
+
+const cloudLocalVector = new THREE.Vector3();
+const cloudLocalScale = new THREE.Vector3();
+const cloudLocalMatrix = new THREE.Matrix4();
+let cloudLayoutAspect = aspect;
+
+/**
+ * 云朵的绝对位置由当前画幅决定：横屏时靠近两侧的云，竖屏时会按比例收拢到窄画幅里。
+ * 朝向改变（宽高比变化超过 1%）时重新布局，避免手机从竖屏转到横屏后云朵跑出画面。
+ */
+function layoutCloud(cloud, resetPosition) {
+  const def = cloud.def;
+  const depth = baseDistance - def.z;
+  const halfHeightAtDepth = depth * TAN_HALF_FOV;
+  const planetRadiusOnScreen = PLANET_RADIUS / (baseDistance * TAN_HALF_FOV);
+  let initialX = 0;
+  let initialY = 0;
+  const sizeScale = TUNING.cloudSizeScale[def.kind] ?? 1;
+
+  if (def.outside) {
+    cloud.width =
+      def.kind === 'near'
+        ? ((def.pw * PLANET_RADIUS * depth) / baseDistance) * sizeScale
+        : def.wf * 2 * aspect * halfHeightAtDepth * sizeScale;
+    const outsideScale = cloud.width / 3.16;
+    initialX = def.u * aspect * halfHeightAtDepth;
+    // def.v 表示云朵的视觉中心；云团原点在云底，需要补偿 centerY。
+    initialY = def.v * halfHeightAtDepth - cloud.centerY * outsideScale;
+  } else if (def.kind === 'near') {
+    cloud.width = ((def.pw * PLANET_RADIUS * depth) / baseDistance) * sizeScale;
+    if (def.start === 'center') {
+      initialX = def.px * planetRadiusOnScreen * halfHeightAtDepth;
+      initialY = def.py * planetRadiusOnScreen * halfHeightAtDepth;
+    } else {
+      const direction = def.start === 'left' ? -1 : 1;
+      initialX =
+        direction * (aspect * halfHeightAtDepth + cloud.width * 0.62 + 0.03);
+      initialY = def.py * planetRadiusOnScreen * halfHeightAtDepth;
+    }
+  } else {
+    cloud.width = def.wf * 2 * aspect * halfHeightAtDepth * sizeScale;
+    initialX = def.u * aspect * halfHeightAtDepth;
+    initialY = def.v * halfHeightAtDepth;
+  }
+
+  cloud.baseY = initialY;
+  if (resetPosition) {
+    cloud.x = initialX;
+    cloud.y = initialY;
+  }
+
+  const scale = cloud.width / 3.16;
+  cloud.bobAmount = scale * 0.018 * cloud.bump;
+
+  const layerPuffs = cloud.layer.puffs;
+  for (let i = 0; i < cloud.unitPuffs.length; i++) {
+    const puff = cloud.unitPuffs[i];
+    cloudLocalVector.set(puff.x * scale, puff.y * scale, puff.z * scale);
+    cloudLocalScale.set(puff.sx * scale, puff.sy * scale, puff.sz * scale);
+    cloudLocalMatrix.compose(cloudLocalVector, IDENTITY_Q, cloudLocalScale);
+    layerPuffs[cloud.firstPuff + i].local.copy(cloudLocalMatrix);
+  }
+}
+
+function registerCloud(layer, def) {
+  const cloud = {
+    layer,
+    def,
+    kind: layer.key,
+    z: def.z,
+    speed: def.speed,
+    phase: cloudRng() * TAU,
+    bobSpeed: 0.04 + cloudRng() * 0.04,
+    x: 0,
+    y: 0,
+    baseY: 0,
+    width: 1,
+    span: 10,
+    bump: def.kind === 'near' ? 1 : def.kind === 'mid' ? 0.85 : 0.72,
+    firstPuff: layer.puffs.length,
+    puffCount: 0,
+    unitPuffs: [],
+    bobAmount: 0.02,
+  };
+
+  const baseTint = new THREE.Color(def.tint);
+  const localColor = new THREE.Color();
+  const lobes = def.kind === 'near' ? 8 : 7;
+  const topLobes = 2;
+  const puffDensity = Math.sqrt(TUNING.cloudDensityScale[def.kind] ?? 1);
+
+  const pushPuff = (lx, ly, lz, sx, sy, sz) => {
+    const cool = clamp((0.24 - ly) * 0.22, 0, 0.2);
+    localColor.copy(baseTint).lerp(cloudCoolTint, cool);
+    localColor.multiplyScalar(0.976 + cloudRng() * 0.045);
+    cloud.unitPuffs.push({ x: lx, y: ly, z: lz, sx, sy, sz });
+    layer.puffs.push({
+      cloud,
+      local: new THREE.Matrix4(),
+      color: localColor.clone(),
+    });
+    cloud.puffCount += 1;
+  };
+
+  for (let i = 0; i < lobes; i++) {
+    const t = lobes === 1 ? 0 : -1 + (2 * i) / (lobes - 1);
+    const radius =
+      0.62 *
+      (1 - 0.52 * Math.pow(Math.abs(t), 1.7)) *
+      (0.9 + 0.2 * cloudRng());
+    const lx = t * 1.18 + (cloudRng() - 0.5) * 0.08;
+    const ly = 0.03 + 0.33 * radius + (cloudRng() - 0.5) * 0.04;
+    const lz = (cloudRng() - 0.5) * 0.3;
+    pushPuff(
+      lx,
+      ly,
+      lz,
+      radius * 1.04 * puffDensity,
+      radius * 0.8 * puffDensity,
+      radius * 0.88 * puffDensity,
+    );
+  }
+
+  for (let i = 0; i < topLobes; i++) {
+    const radius = 0.45 + 0.15 * cloudRng();
+    const lx = (i === 0 ? -0.34 : 0.28) + (cloudRng() - 0.5) * 0.13;
+    const ly = 0.36 + 0.14 * cloudRng() + 0.15 * radius;
+    const lz = (cloudRng() - 0.5) * 0.24;
+    pushPuff(
+      lx,
+      ly,
+      lz,
+      radius * 1.0 * puffDensity,
+      radius * 0.82 * puffDensity,
+      radius * 0.88 * puffDensity,
+    );
+  }
+
+  let minPuffY = Infinity;
+  let maxPuffY = -Infinity;
+  for (let i = 0; i < cloud.unitPuffs.length; i++) {
+    const puff = cloud.unitPuffs[i];
+    minPuffY = Math.min(minPuffY, puff.y - puff.sy);
+    maxPuffY = Math.max(maxPuffY, puff.y + puff.sy);
+  }
+  cloud.centerY = (minPuffY + maxPuffY) / 2;
+  layer.clouds.push(cloud);
+  clouds.push(cloud);
+  layoutCloud(cloud, true);
+}
+
+const cloudDefs = buildCloudDefs();
+for (let l = 0; l < cloudLayers.length; l++) {
+  const layer = cloudLayers[l];
+  const defs = cloudDefs[layer.key];
+  for (let i = 0; i < defs.length; i++) registerCloud(layer, defs[i]);
+}
+cloudLayoutAspect = aspect;
+
+for (let l = 0; l < cloudLayers.length; l++) {
+  const layer = cloudLayers[l];
+  const mesh = new THREE.InstancedMesh(
+    cloudPuffGeometry,
+    cloudMaterial,
+    layer.puffs.length,
+  );
+  mesh.name = `clouds-${layer.key}`;
+  mesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+  mesh.frustumCulled = false;
+  mesh.castShadow = false;
+  mesh.receiveShadow = false;
+  for (let i = 0; i < layer.puffs.length; i++) {
+    mesh.setColorAt(i, layer.puffs[i].color);
+  }
+  if (mesh.instanceColor) mesh.instanceColor.needsUpdate = true;
+  layer.mesh = mesh;
+  layer.rig.add(mesh);
+}
+
+const cloudMatrix = new THREE.Matrix4();
+const cloudTiltMatrix = new THREE.Matrix4();
+const cloudPoseMatrix = new THREE.Matrix4();
+const cloudPuffMatrix = new THREE.Matrix4();
+
+function refreshCloudSpans() {
+  const maxDistance = baseDistance * MAX_ZOOM;
+  for (let i = 0; i < clouds.length; i++) {
+    const cloud = clouds[i];
+    cloud.span = Math.max(
+      2,
+      (maxDistance - cloud.z) * TAN_HALF_FOV * aspect + cloud.width * 0.72 + 0.28,
+    );
+  }
+}
+
+function layoutAllClouds() {
+  for (let i = 0; i < clouds.length; i++) layoutCloud(clouds[i], true);
+  cloudLayoutAspect = aspect;
+  refreshCloudSpans();
+  updateClouds(0, 0);
+}
+
+function updateClouds(dt, time) {
+  const driftScale = reduceMotion ? 0.35 : TUNING.cloudDriftScale;
+  for (let l = 0; l < cloudLayers.length; l++) {
+    const layer = cloudLayers[l];
+    // 绕云朵自身中心做俯仰：往下拖能多看到顶部，往上拖能多看到底部。
+    const localTilt =
+      view.pitch * ((TUNING.cloudViewTilt[layer.key] ?? 0) + layer.follow);
+    cloudTiltMatrix.makeRotationX(localTilt);
+    for (let c = 0; c < layer.clouds.length; c++) {
+      const cloud = layer.clouds[c];
+      cloud.x += cloud.speed * (baseDistance / 8.25) * driftScale * dt;
+      if (cloud.x > cloud.span) cloud.x = -cloud.span;
+      else if (cloud.x < -cloud.span) cloud.x = cloud.span;
+      cloud.y =
+        cloud.baseY + Math.sin(time * cloud.bobSpeed + cloud.phase) * cloud.bobAmount;
+
+      cloudMatrix.makeTranslation(cloud.x, cloud.y, cloud.z);
+      cloudPoseMatrix.multiplyMatrices(cloudMatrix, cloudTiltMatrix);
+      const start = cloud.firstPuff;
+      const end = start + cloud.puffCount;
+      for (let p = start; p < end; p++) {
+        cloudPuffMatrix.multiplyMatrices(cloudPoseMatrix, layer.puffs[p].local);
+        layer.mesh.setMatrixAt(p, cloudPuffMatrix);
+      }
+    }
+    layer.mesh.instanceMatrix.needsUpdate = true;
+  }
+}
+
+updateClouds(0, 0);
+refreshCloudSpans();
+
+/* ------------------------------------------------------------------ */
+/* 贴地云层：挂在 planetRoot 下，随星球一起旋转；同时沿球面缓慢绕行          */
+/* ------------------------------------------------------------------ */
+
+const VIEW_FRONT = new THREE.Vector3(-0.9, -0.06, 0.431).normalize();
+const VIEW_RIGHT = new THREE.Vector3(0.394, -0.531, 0.75).normalize();
+const VIEW_UP = new THREE.Vector3(0.184, 0.845, 0.502).normalize();
+const SURFACE_CLOUD_COUNT = Math.max(
+  1,
+  Math.round(
+    TUNING.surfaceCloudCount * (compact ? TUNING.compactCloudFactor : 1),
+  ),
+);
+const surfaceCloudRng = createRng(0x5c10d51e);
+const surfaceClouds = [];
+const surfacePuffData = [];
+const ONE_SCALE = new THREE.Vector3(1, 1, 1);
+const surfacePoseQuat = new THREE.Quaternion();
+const surfacePoseMatrix = new THREE.Matrix4();
+const surfaceBasisMatrix = new THREE.Matrix4();
+const surfacePuffMatrix = new THREE.Matrix4();
+const surfaceDir = new THREE.Vector3();
+const surfaceTangent = new THREE.Vector3();
+const surfaceThirdAxis = new THREE.Vector3();
+const surfacePosition = new THREE.Vector3();
+
+const SURFACE_SPOTS = [
+  { sx: -0.56, sy: 0.22, angle: -0.24, width: 0.54 },
+  { sx: 0.02, sy: -0.27, angle: 0.32, width: 0.56 },
+  { sx: -0.53, sy: -0.32, angle: 0.2, width: 0.48 },
+  { sx: -0.06, sy: 0.47, angle: -0.15, width: 0.5 },
+  { sx: 0.46, sy: -0.42, angle: 0.45, width: 0.46 },
+  { sx: 0.3, sy: 0.25, angle: 0.4, width: 0.6, back: true },
+  { sx: -0.4, sy: -0.2, angle: -0.3, width: 0.55, back: true },
+];
+
+function registerSurfaceCloud(index) {
+  const spot = SURFACE_SPOTS[index % SURFACE_SPOTS.length];
+  const center = spot.back ? VIEW_FRONT.clone().multiplyScalar(-1) : VIEW_FRONT.clone();
+  const dir0 = center
+    .addScaledVector(VIEW_RIGHT, spot.sx)
+    .addScaledVector(VIEW_UP, spot.sy)
+    .normalize();
+  const rightTan = VIEW_RIGHT.clone()
+    .addScaledVector(dir0, -VIEW_RIGHT.dot(dir0))
+    .normalize();
+  const upTan = VIEW_UP.clone()
+    .addScaledVector(dir0, -VIEW_UP.dot(dir0))
+    .normalize();
+  const tangent = rightTan
+    .clone()
+    .multiplyScalar(Math.cos(spot.angle))
+    .addScaledVector(upTan, Math.sin(spot.angle))
+    .normalize();
+
+  const width = spot.width * (0.9 + surfaceCloudRng() * 0.2);
+  const cloud = {
+    dir0,
+    tangent,
+    width,
+    speed:
+      (surfaceCloudRng() < 0.5 ? -1 : 1) * (0.007 + surfaceCloudRng() * 0.005),
+    orbitStart: (surfaceCloudRng() - 0.5) * 0.04,
+    altitude: PLANET_RADIUS + 0.54 + surfaceCloudRng() * 0.16,
+    phase: surfaceCloudRng() * TAU,
+    wobbleSpeed: 0.08 + surfaceCloudRng() * 0.07,
+    firstPuff: surfacePuffData.length,
+    puffCount: 0,
+  };
+
+  const scale = width / 3.16;
+  const lobes = 6;
+  const topLobes = 2;
+  const unitPuffs = [];
+  const localColor = new THREE.Color();
+  const localVector = new THREE.Vector3();
+  const localScale = new THREE.Vector3();
+  const localMatrix = new THREE.Matrix4();
+  const pushPuff = (lx, ly, lz, sx, sy, sz) => {
+    const cool = clamp((0.2 - ly) * 0.16, 0, 0.14);
+    localColor.set('#f4f9ff').lerp(cloudCoolTint, cool);
+    localColor.multiplyScalar(0.956 + surfaceCloudRng() * 0.036);
+    unitPuffs.push({ x: lx, y: ly, z: lz, sx, sy, sz });
+    localVector.set(lx * scale, ly * scale, lz * scale);
+    localScale.set(sx * scale, sy * scale, sz * scale);
+    localMatrix.compose(localVector, IDENTITY_Q, localScale);
+    surfacePuffData.push({
+      cloud,
+      local: localMatrix.clone(),
+      color: localColor.clone(),
+    });
+    cloud.puffCount += 1;
+  };
+
+  for (let i = 0; i < lobes; i++) {
+    const t = -1 + (2 * i) / (lobes - 1);
+    const radius =
+      0.6 *
+      (1 - 0.5 * Math.pow(Math.abs(t), 1.7)) *
+      (0.9 + 0.2 * surfaceCloudRng());
+    pushPuff(
+      t * 1.18 + (surfaceCloudRng() - 0.5) * 0.07,
+      0.03 + 0.33 * radius + (surfaceCloudRng() - 0.5) * 0.04,
+      (surfaceCloudRng() - 0.5) * 0.26,
+      radius * 1.04,
+      radius * 0.8,
+      radius * 0.88,
+    );
+  }
+  for (let i = 0; i < topLobes; i++) {
+    const radius = 0.42 + 0.14 * surfaceCloudRng();
+    pushPuff(
+      (i === 0 ? -0.32 : 0.27) + (surfaceCloudRng() - 0.5) * 0.12,
+      0.36 + 0.12 * surfaceCloudRng() + 0.15 * radius,
+      (surfaceCloudRng() - 0.5) * 0.22,
+      radius,
+      radius * 0.82,
+      radius * 0.88,
+    );
+  }
+  cloud.unitPuffs = unitPuffs;
+  surfaceClouds.push(cloud);
+}
+
+for (let i = 0; i < SURFACE_CLOUD_COUNT; i++) registerSurfaceCloud(i);
+
+const surfaceCloudMaterial = cloudMaterial.clone();
+surfaceCloudMaterial.fog = false;
+surfaceCloudMaterial.color.set('#f7fbff');
+const surfaceCloudMesh = new THREE.InstancedMesh(
+  cloudPuffGeometry,
+  surfaceCloudMaterial,
+  surfacePuffData.length,
+);
+surfaceCloudMesh.name = 'surface-clouds';
+surfaceCloudMesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+surfaceCloudMesh.frustumCulled = false;
+surfaceCloudMesh.castShadow = false;
+surfaceCloudMesh.receiveShadow = false;
+for (let i = 0; i < surfacePuffData.length; i++) {
+  surfaceCloudMesh.setColorAt(i, surfacePuffData[i].color);
+}
+if (surfaceCloudMesh.instanceColor) surfaceCloudMesh.instanceColor.needsUpdate = true;
+planetRoot.add(surfaceCloudMesh);
+
+function updateSurfaceClouds(time) {
+  const timeScale = reduceMotion ? 0.35 : 1;
+  for (let c = 0; c < surfaceClouds.length; c++) {
+    const cloud = surfaceClouds[c];
+    const orbit = cloud.orbitStart + time * cloud.speed * timeScale;
+    const ca = Math.cos(orbit);
+    const sa = Math.sin(orbit);
+    surfaceDir
+      .copy(cloud.dir0)
+      .multiplyScalar(ca)
+      .addScaledVector(cloud.tangent, sa)
+      .normalize();
+    surfaceTangent
+      .copy(cloud.dir0)
+      .multiplyScalar(-sa)
+      .addScaledVector(cloud.tangent, ca)
+      .normalize();
+    surfaceThirdAxis.crossVectors(surfaceTangent, surfaceDir).normalize();
+    surfaceBasisMatrix.makeBasis(surfaceTangent, surfaceDir, surfaceThirdAxis);
+    surfacePoseQuat.setFromRotationMatrix(surfaceBasisMatrix);
+    const altitude =
+      cloud.altitude +
+      Math.sin(time * cloud.wobbleSpeed + cloud.phase) * 0.012;
+    surfacePosition.copy(surfaceDir).multiplyScalar(altitude);
+    surfacePoseMatrix.compose(surfacePosition, surfacePoseQuat, ONE_SCALE);
+
+    const start = cloud.firstPuff;
+    const end = start + cloud.puffCount;
+    for (let p = start; p < end; p++) {
+      surfacePuffMatrix.multiplyMatrices(surfacePoseMatrix, surfacePuffData[p].local);
+      surfaceCloudMesh.setMatrixAt(p, surfacePuffMatrix);
+    }
+  }
+  surfaceCloudMesh.instanceMatrix.needsUpdate = true;
+}
+
+updateSurfaceClouds(0);
+
+/* ================================================================== */
+/* 交互：拖动自由旋转星球（带惯性）；视角视差、阻尼回弹、滚轮与双指缩放          */
+/* ================================================================== */
+
+const state = {
+  zoom: 1,
+  targetZoom: 1,
+  dragging: false,
+  dragId: null,
+  pinch: null,
+  pointers: new Map(),
+  lastX: 0,
+  lastY: 0,
+  velX: 0,
+  velY: 0,
+  lastMoveAt: 0,
+  lastMoveSeenAt: 0,
+};
+
+const planetStepY = new THREE.Quaternion();
+const planetStepX = new THREE.Quaternion();
+const planetStep = new THREE.Quaternion();
+
+function rotatePlanet(angleY, angleX) {
+  planetStepY.setFromAxisAngle(Y_AXIS, angleY);
+  planetStepX.setFromAxisAngle(X_AXIS, angleX);
+  planetStep.copy(planetStepX).multiply(planetStepY);
+  planetRoot.quaternion.premultiply(planetStep).normalize();
+  renderer.shadowMap.needsUpdate = true;
+}
+
+function viewSensitivity() {
+  return TUNING.dragSensitivity / Math.max(1, Math.max(viewportWidth, viewportHeight));
+}
+
+function addViewParallax(angleY, angleX) {
+  view.targetYaw = clamp(
+    view.targetYaw - angleY,
+    -TUNING.maxYawRad,
+    TUNING.maxYawRad,
+  );
+  view.targetPitch = clamp(
+    view.targetPitch + angleX,
+    -TUNING.maxPitchRad,
+    TUNING.maxPitchRad,
+  );
+}
+
+function pointerDistance() {
+  const iterator = state.pointers.values();
+  const first = iterator.next().value;
+  const second = iterator.next().value;
+  if (!first || !second) return 1;
+  return Math.max(1, Math.hypot(first.x - second.x, first.y - second.y));
+}
+
+function clearInteraction() {
+  state.pointers.clear();
+  state.dragging = false;
+  state.dragId = null;
+  state.pinch = null;
+  state.velX = 0;
+  state.velY = 0;
+  view.targetYaw = 0;
+  view.targetPitch = 0;
+  canvas.classList.remove('is-dragging');
+}
+
+canvas.addEventListener('pointerdown', (event) => {
+  if (event.pointerType === 'mouse' && event.button !== 0) return;
+  event.preventDefault();
+  try {
+    canvas.setPointerCapture(event.pointerId);
+  } catch (error) {
+    /* 某些浏览器在合成事件下不支持捕获，不影响拖拽。 */
+  }
+  state.pointers.set(event.pointerId, { x: event.clientX, y: event.clientY });
+
+  if (state.pointers.size === 1) {
+    state.dragging = true;
+    state.dragId = event.pointerId;
+    state.pinch = null;
+    state.lastX = event.clientX;
+    state.lastY = event.clientY;
+    state.lastMoveAt = event.timeStamp;
+    state.lastMoveSeenAt = performance.now();
+    state.velX = 0;
+    state.velY = 0;
+    canvas.classList.add('is-dragging');
+  } else if (state.pointers.size === 2) {
+    state.dragging = false;
+    state.dragId = null;
+    state.velX = 0;
+    state.velY = 0;
+    state.pinch = {
+      distance: pointerDistance(),
+      zoom: state.targetZoom,
+    };
+  }
+});
+
+canvas.addEventListener('pointermove', (event) => {
+  const tracked = state.pointers.get(event.pointerId);
+  if (!tracked) return;
+  tracked.x = event.clientX;
+  tracked.y = event.clientY;
+
+  if (state.pinch && state.pointers.size >= 2) {
+    event.preventDefault();
+    const distance = pointerDistance();
+    state.targetZoom = clamp(
+      (state.pinch.zoom * state.pinch.distance) / distance,
+      MIN_ZOOM,
+      MAX_ZOOM,
+    );
+    return;
+  }
+
+  if (!state.dragging || event.pointerId !== state.dragId) return;
+  event.preventDefault();
+
+  const dx = event.clientX - state.lastX;
+  const dy = event.clientY - state.lastY;
+  const now = event.timeStamp;
+  const elapsed = Math.max((now - state.lastMoveAt) / 1000, 0.001);
+  const sensitivity = viewSensitivity();
+  const angleY = dx * sensitivity;
+  const angleX = dy * sensitivity;
+
+  rotatePlanet(angleY, angleX);
+  addViewParallax(angleY, angleX);
+
+  // 在事件到达时立即给出一点反馈，其余位移由每帧阻尼插值平滑补齐。
+  view.yaw += (view.targetYaw - view.yaw) * 0.16;
+  view.pitch += (view.targetPitch - view.pitch) * 0.16;
+
+  const instantVelX = clamp(angleY / elapsed, -14, 14);
+  const instantVelY = clamp(angleX / elapsed, -14, 14);
+  state.velX = state.velX * 0.52 + instantVelX * 0.48;
+  state.velY = state.velY * 0.52 + instantVelY * 0.48;
+  state.lastX = event.clientX;
+  state.lastY = event.clientY;
+  state.lastMoveAt = now;
+  state.lastMoveSeenAt = performance.now();
+});
+
+function releasePointer(event) {
+  if (!state.pointers.has(event.pointerId)) return;
+  state.pointers.delete(event.pointerId);
+  try {
+    if (canvas.hasPointerCapture(event.pointerId)) {
+      canvas.releasePointerCapture(event.pointerId);
+    }
+  } catch (error) {
+    /* 捕获已自动释放时忽略。 */
+  }
+
+  if (state.pinch) {
+    if (state.pointers.size < 2) {
+      state.pinch = null;
+      if (state.pointers.size === 1) {
+        const iterator = state.pointers.entries().next().value;
+        const [id, point] = iterator;
+        state.dragId = id;
+        state.dragging = true;
+        state.lastX = point.x;
+        state.lastY = point.y;
+        state.lastMoveAt = event.timeStamp;
+        state.lastMoveSeenAt = performance.now();
+        state.velX = 0;
+        state.velY = 0;
+      } else {
+        state.dragging = false;
+        state.dragId = null;
+        canvas.classList.remove('is-dragging');
+      }
+    }
+    return;
+  }
+
+  if (event.pointerId === state.dragId) {
+    state.dragging = false;
+    state.dragId = null;
+    if (
+      event.type === 'pointercancel' ||
+      performance.now() - state.lastMoveSeenAt > 360
+    ) {
+      state.velX = 0;
+      state.velY = 0;
+    }
+    canvas.classList.remove('is-dragging');
+  }
+}
+
+canvas.addEventListener('pointerup', releasePointer);
+canvas.addEventListener('pointercancel', releasePointer);
+canvas.addEventListener('lostpointercapture', (event) => {
+  if (state.pointers.has(event.pointerId)) releasePointer(event);
+});
+
+canvas.addEventListener('wheel', (event) => {
+  event.preventDefault();
+  const unit = event.deltaMode === 1 ? 22 : event.deltaMode === 2 ? 240 : 1;
+  const delta = clamp(event.deltaY * unit, -180, 180);
+  state.targetZoom = clamp(
+    state.targetZoom * Math.exp(delta * 0.00125),
+    MIN_ZOOM,
+    MAX_ZOOM,
+  );
+}, { passive: false });
+
+let gestureStartZoom = 1;
+canvas.addEventListener('gesturestart', (event) => {
+  event.preventDefault();
+  gestureStartZoom = state.targetZoom;
+});
+canvas.addEventListener('gesturechange', (event) => {
+  event.preventDefault();
+  const scale = Math.max(0.01, event.scale || 1);
+  state.targetZoom = clamp(gestureStartZoom / scale, MIN_ZOOM, MAX_ZOOM);
+});
+canvas.addEventListener('gestureend', (event) => event.preventDefault());
+canvas.addEventListener('contextmenu', (event) => event.preventDefault());
+canvas.addEventListener('dragstart', (event) => event.preventDefault());
+window.addEventListener('blur', clearInteraction);
+
+/* ================================================================== */
+/* 尺寸与循环                                                           */
+/* ================================================================== */
+
+/**
+ * 分层视差：所有背景层都绕相机当前位置摆动，因此屏幕上的移动方向一致；
+ * nearCloud > midCloud > farCloud > sky，分别对应各自独立的跟随系数。
+ */
+function applyViewToRigs() {
+  const cameraZ = camera.position.z;
+  skyRig.position.set(0, 0, cameraZ);
+  skyDome.position.set(0, 0, -cameraZ);
+  starField.position.set(0, 0, -cameraZ);
+  skyRig.rotation.set(
+    -view.pitch * TUNING.follow.sky,
+    view.yaw * TUNING.follow.sky,
+    0,
+  );
+  for (let i = 0; i < cloudLayers.length; i++) {
+    const layer = cloudLayers[i];
+    layer.follow =
+      layer.key === 'far'
+        ? TUNING.follow.farCloud
+        : layer.key === 'mid'
+          ? TUNING.follow.midCloud
+          : TUNING.follow.nearCloud;
+    layer.rig.position.set(0, 0, cameraZ);
+    layer.mesh.position.set(0, 0, -cameraZ);
+    layer.rig.rotation.set(
+      -view.pitch * layer.follow,
+      view.yaw * layer.follow,
+      0,
+    );
+  }
+}
+
+function resizeRenderer() {
+  viewportWidth = Math.max(1, window.innerWidth);
+  viewportHeight = Math.max(1, window.innerHeight);
+  aspect = viewportWidth / viewportHeight;
+
+  const cap = compact ? 1.5 : 1.8;
+  const pixelRatio = Math.max(
+    0.8,
+    Math.min(window.devicePixelRatio || 1, cap) * adaptiveScale,
+  );
+  renderer.setPixelRatio(pixelRatio);
+  renderer.setSize(viewportWidth, viewportHeight, false);
+  const pointScale = (viewportHeight * renderer.getPixelRatio()) / (2 * TAN_HALF_FOV);
+  splashMaterial.uniforms.uPointScale.value = pointScale;
+  starMaterial.uniforms.uPointScale.value = pointScale;
+
+  camera.aspect = aspect;
+  camera.updateProjectionMatrix();
+
+  baseDistance = computeBaseDistance(aspect);
+  camera.position.set(0, 0, baseDistance * state.zoom);
+  if (clouds.length) {
+    if (Math.abs(aspect - cloudLayoutAspect) / cloudLayoutAspect > 0.01) {
+      layoutAllClouds();
+    } else {
+      refreshCloudSpans();
+    }
+  }
+  applyViewToRigs();
+}
+
+window.addEventListener('resize', resizeRenderer, { passive: true });
+if (window.visualViewport) {
+  window.visualViewport.addEventListener('resize', resizeRenderer, { passive: true });
+}
+
+resizeRenderer();
+
+// 初始朝向：让高地区、一段 S 形黄河和疏密有致的树林同时落在正面视线中。
+// 之后星球只响应拖动与惯性，静止时不会自动旋转。
+const INITIAL_QUATERNION = new THREE.Quaternion(
+  -0.17205,
+  0.504997,
+  0.218909,
+  0.816979,
+).normalize();
+planetRoot.quaternion.copy(INITIAL_QUATERNION);
+
+let lastFrameTime = performance.now();
+let elapsedTime = 0;
+let firstFrameRendered = false;
+
+function monitorPerformance(dt) {
+  if (perfWarmup < 45) {
+    perfWarmup += 1;
+    return;
+  }
+  if (qualityReductions >= 2) return;
+
+  perfFrames += 1;
+  perfTime += dt;
+  if (perfFrames < 75) return;
+
+  const average = perfTime / perfFrames;
+  perfFrames = 0;
+  perfTime = 0;
+  if (average > 0.026) {
+    adaptiveScale *= 0.8;
+    qualityReductions += 1;
+    resizeRenderer();
+  }
+}
+
+function frame(now) {
+  requestAnimationFrame(frame);
+
+  const dt = Math.min(Math.max((now - lastFrameTime) / 1000, 0), 0.05);
+  lastFrameTime = now;
+  elapsedTime += dt;
+  monitorPerformance(dt);
+
+  const interacting = state.dragging || state.pinch;
+  if (!interacting) {
+    const targetDecay = Math.exp(-dt * TUNING.returnSpeed);
+    view.targetYaw *= targetDecay;
+    view.targetPitch *= targetDecay;
+    if (Math.abs(view.targetYaw) < 0.00001) view.targetYaw = 0;
+    if (Math.abs(view.targetPitch) < 0.00001) view.targetPitch = 0;
+
+    if (Math.abs(state.velX) > 0.0005 || Math.abs(state.velY) > 0.0005) {
+      const angleY = state.velX * dt;
+      const angleX = state.velY * dt;
+      rotatePlanet(angleY, angleX);
+      addViewParallax(angleY, angleX);
+      const inertiaDecay = Math.exp(-dt * TUNING.inertiaDecay);
+      state.velX *= inertiaDecay;
+      state.velY *= inertiaDecay;
+    }
+  } else if (
+    state.dragging &&
+    state.pointers.size === 1 &&
+    performance.now() - state.lastMoveSeenAt > 40
+  ) {
+    // 按住不动时让之前的甩动速度自然衰减，松手时不会带着过期速度继续旋转。
+    const holdDecay = Math.exp(-dt * 9.5);
+    state.velX *= holdDecay;
+    state.velY *= holdDecay;
+  }
+
+  const viewBlend = 1 - Math.exp(-dt * TUNING.damping);
+  view.yaw += (view.targetYaw - view.yaw) * viewBlend;
+  view.pitch += (view.targetPitch - view.pitch) * viewBlend;
+  if (!interacting && view.targetYaw === 0 && Math.abs(view.yaw) < 0.00001) view.yaw = 0;
+  if (!interacting && view.targetPitch === 0 && Math.abs(view.pitch) < 0.00001) view.pitch = 0;
+
+  const zoomBlend = 1 - Math.exp(-dt * 9);
+  state.zoom += (state.targetZoom - state.zoom) * zoomBlend;
+  camera.position.set(0, 0, baseDistance * state.zoom);
+
+  applyViewToRigs();
+
+  updateClouds(dt, elapsedTime);
+  updateSurfaceClouds(elapsedTime);
+  const colorOffset = -((elapsedTime * (reduceMotion ? 0.008 : 0.052)) % 1);
+  const normalOffset = -((elapsedTime * (reduceMotion ? 0.006 : 0.038)) % 1);
+  const glintOffset = -((elapsedTime * (reduceMotion ? 0.008 : 0.061)) % 1);
+  const rippleOffset =
+    0.12 + Math.sin(elapsedTime * (reduceMotion ? 0.04 : 0.21)) * 0.06;
+  riverNormalMap.offset.set(
+    normalOffset,
+    rippleOffset * 1.25 + Math.sin(elapsedTime * 0.36) * 0.03,
+  );
+  riverColorMap.offset.set(colorOffset, rippleOffset);
+  riverGlintMap.offset.set(
+    glintOffset,
+    0.12 + Math.sin(elapsedTime * 0.29) * 0.05,
+  );
+  updateRiverSplashes(elapsedTime * (reduceMotion ? 0.35 : 1));
+  starMaterial.uniforms.uTime.value = elapsedTime;
+
+  renderer.render(scene, camera);
+
+  if (!firstFrameRendered) {
+    firstFrameRendered = true;
+    canvas.classList.add('is-ready');
+    if (debug) debug.ready = true;
+  }
+}
+
+const debug = {
+  ready: false,
+  getState() {
+    return {
+      ready: this.ready,
+      zoom: state.zoom,
+      targetZoom: state.targetZoom,
+      view: {
+        yaw: view.yaw,
+        pitch: view.pitch,
+        targetYaw: view.targetYaw,
+        targetPitch: view.targetPitch,
+      },
+      angularVelocity: {
+        x: state.velX,
+        y: state.velY,
+      },
+      quaternion: planetRoot.quaternion.toArray(),
+      dragging: state.dragging,
+      pinching: Boolean(state.pinch),
+      pointers: state.pointers.size,
+      baseDistance,
+      aspect,
+      adaptiveScale,
+      qualityReductions,
+      render: {
+        calls: renderer.info.render.calls,
+        triangles: renderer.info.render.triangles,
+        pixelRatio: renderer.getPixelRatio(),
+      },
+    };
+  },
+  getConfig() {
+    const cloudsByLayer = {
+      far: cloudLayers[0].clouds.length,
+      mid: cloudLayers[1].clouds.length,
+      near: cloudLayers[2].clouds.length,
+    };
+    const countClouds = (layer, outside) =>
+      layer.clouds.reduce(
+        (sum, cloud) => sum + (Boolean(cloud.def.outside) === outside ? 1 : 0),
+        0,
+      );
+    const cloudsInsideByLayer = {
+      far: countClouds(cloudLayers[0], false),
+      mid: countClouds(cloudLayers[1], false),
+      near: countClouds(cloudLayers[2], false),
+    };
+    const cloudsOutsideByLayer = {
+      far: countClouds(cloudLayers[0], true),
+      mid: countClouds(cloudLayers[1], true),
+      near: countClouds(cloudLayers[2], true),
+    };
+    return {
+      compact,
+      reduceMotion,
+      riverSamples: riverField.count,
+      clouds: clouds.length,
+      cloudsByLayer,
+      cloudsInsideByLayer,
+      cloudsOutsideByLayer,
+      cloudPuffs: cloudLayers.reduce((sum, layer) => sum + layer.puffs.length, 0),
+      surfaceClouds: surfaceClouds.length,
+      surfaceCloudPuffs: surfacePuffData.length,
+      riverSplashes: splashCount,
+      starCount: starField.geometry.getAttribute('position').count,
+      desert: {
+        coverage: desertField.coverage,
+        threshold: desertField.threshold,
+      },
+      trees: { ...treeInfo },
+      terrainVertices: planetMesh.geometry.getAttribute('position').count,
+      terrainTriangles: planetMesh.geometry.index.count / 3,
+      riverTriangles: riverMesh.geometry.index.count / 3,
+      shadowMap: compact ? 1024 : 2048,
+      skyDomeSide: skyMaterial.side,
+      params: JSON.parse(JSON.stringify(TUNING)),
+    };
+  },
+  getTreeSamples() {
+    return treeSamples;
+  },
+  getCloudState() {
+    return clouds.map((cloud) => ({
+      layer: cloud.kind,
+      x: cloud.x,
+      y: cloud.y,
+      baseY: cloud.baseY,
+      z: cloud.z,
+      width: cloud.width,
+      span: cloud.span,
+      follow: cloud.layer.follow,
+    }));
+  },
+  getLayerTransforms() {
+    return {
+      sky: skyRig.rotation.toArray().slice(0, 3),
+      far: cloudLayers[0].rig.rotation.toArray().slice(0, 3),
+      mid: cloudLayers[1].rig.rotation.toArray().slice(0, 3),
+      near: cloudLayers[2].rig.rotation.toArray().slice(0, 3),
+      follows: {
+        sky: TUNING.follow.sky,
+        far: TUNING.follow.farCloud,
+        mid: TUNING.follow.midCloud,
+        near: TUNING.follow.nearCloud,
+      },
+    };
+  },
+  getCloudTilt() {
+    const net = {};
+    const local = {};
+    for (let l = 0; l < cloudLayers.length; l++) {
+      const layer = cloudLayers[l];
+      const factor = TUNING.cloudViewTilt[layer.key] ?? 0;
+      net[layer.key] = view.pitch * factor;
+      local[layer.key] = view.pitch * (factor + layer.follow);
+    }
+    return { pitch: view.pitch, net, local };
+  },
+  getVisibleCloudCounts() {
+    scene.updateMatrixWorld(true);
+    camera.updateMatrixWorld(true);
+    const result = {};
+    const outside = { far: 0, mid: 0, near: 0 };
+    let insideTotal = 0;
+    let outsideTotal = 0;
+    const point = new THREE.Vector3();
+    for (let l = 0; l < cloudLayers.length; l++) {
+      const layer = cloudLayers[l];
+      const tilt = view.pitch * ((TUNING.cloudViewTilt[layer.key] ?? 0) + layer.follow);
+      let visible = 0;
+      for (let c = 0; c < layer.clouds.length; c++) {
+        const cloud = layer.clouds[c];
+        const centerOffset = cloud.centerY * (cloud.width / 3.16);
+        point
+          .set(
+            cloud.x,
+            cloud.y + centerOffset * Math.cos(tilt),
+            cloud.z + centerOffset * Math.sin(tilt),
+          )
+          .applyMatrix4(layer.mesh.matrixWorld)
+          .project(camera);
+        if (
+          point.z > -1 &&
+          point.z < 1 &&
+          Math.abs(point.x) <= 1.12 &&
+          Math.abs(point.y) <= 1.2
+        ) {
+          visible += 1;
+          if (cloud.def.outside) {
+            outside[layer.key] += 1;
+            outsideTotal += 1;
+          } else {
+            insideTotal += 1;
+          }
+        }
+      }
+      result[layer.key] = visible;
+    }
+    result.total = result.far + result.mid + result.near;
+    result.insideTotal = insideTotal;
+    result.outsideTotal = outsideTotal;
+    result.outside = outside;
+    return result;
+  },
+  getSurfaceCloudState() {
+    const timeScale = reduceMotion ? 0.35 : 1;
+    return surfaceClouds.map((cloud) => {
+      const orbit = cloud.orbitStart + elapsedTime * cloud.speed * timeScale;
+      const local = cloud.dir0
+        .clone()
+        .multiplyScalar(Math.cos(orbit))
+        .addScaledVector(cloud.tangent, Math.sin(orbit))
+        .normalize();
+      const world = local.clone().applyQuaternion(planetRoot.quaternion);
+      return {
+        local: local.toArray(),
+        world: world.toArray(),
+        altitude: cloud.altitude,
+        width: cloud.width,
+      };
+    });
+  },
+  setZoom(value) {
+    state.targetZoom = clamp(value, MIN_ZOOM, MAX_ZOOM);
+    state.zoom = state.targetZoom;
+    camera.position.set(0, 0, baseDistance * state.zoom);
+    applyViewToRigs();
+  },
+  setView(yaw, pitch) {
+    view.targetYaw = clamp(yaw, -TUNING.maxYawRad, TUNING.maxYawRad);
+    view.targetPitch = clamp(pitch, -TUNING.maxPitchRad, TUNING.maxPitchRad);
+    view.yaw = view.targetYaw;
+    view.pitch = view.targetPitch;
+    applyViewToRigs();
+  },
+  resetView() {
+    view.yaw = 0;
+    view.pitch = 0;
+    view.targetYaw = 0;
+    view.targetPitch = 0;
+    state.velX = 0;
+    state.velY = 0;
+    planetRoot.quaternion.copy(INITIAL_QUATERNION);
+    renderer.shadowMap.needsUpdate = true;
+    state.targetZoom = 1;
+    state.zoom = 1;
+    camera.position.set(0, 0, baseDistance);
+    applyViewToRigs();
+  },
+};
+
+window.__planetDebug = debug;
+renderer.shadowMap.needsUpdate = true;
+requestAnimationFrame(frame);
