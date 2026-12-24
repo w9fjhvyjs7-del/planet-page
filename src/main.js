@@ -6077,6 +6077,47 @@ const debug = {
     renderer.shadowMap.needsUpdate = true;
     return true;
   },
+  /** 调试：把球面上某个局部方向转到镜头正前方（以局部 +Y 在切平面上的投影为屏幕向上）。 */
+  faceDirection(direction, zoomValue = 1) {
+    if (!Array.isArray(direction) || direction.length !== 3) return false;
+    const dir = new THREE.Vector3(direction[0], direction[1], direction[2]);
+    if (dir.lengthSq() < 1e-8) return false;
+    dir.normalize();
+    const upTan = UP.clone().addScaledVector(dir, -UP.dot(dir));
+    if (upTan.lengthSq() < 1e-5) upTan.copy(Math.abs(dir.y) < 0.92 ? X_AXIS : new THREE.Vector3(1, 0, 0));
+    upTan.normalize();
+    const right = new THREE.Vector3().crossVectors(upTan, dir).normalize();
+    const camUp = new THREE.Vector3().crossVectors(dir, right).normalize();
+    const basis = new THREE.Matrix4().makeBasis(right, camUp, dir).transpose();
+    view.yaw = 0;
+    view.pitch = 0;
+    view.targetYaw = 0;
+    view.targetPitch = 0;
+    state.velX = 0;
+    state.velY = 0;
+    planetRoot.quaternion.setFromRotationMatrix(basis);
+    this.setZoom(zoomValue);
+    if (zoomValue < MIN_ZOOM) camera.position.set(0, 0, baseDistance * zoomValue);
+    applyViewToRigs();
+    renderer.shadowMap.needsUpdate = true;
+    return true;
+  },
+  /** 调试：按四元数 [x,y,z,w] 直接设置星球姿态（用于复现固定截图视角）。 */
+  setPlanetQuaternion(q) {
+    if (!Array.isArray(q) || q.length !== 4) return false;
+    const quat = new THREE.Quaternion(q[0], q[1], q[2], q[3]);
+    if (quat.lengthSq() < 1e-8) return false;
+    view.yaw = 0;
+    view.pitch = 0;
+    view.targetYaw = 0;
+    view.targetPitch = 0;
+    state.velX = 0;
+    state.velY = 0;
+    planetRoot.quaternion.copy(quat.normalize());
+    applyViewToRigs();
+    renderer.shadowMap.needsUpdate = true;
+    return true;
+  },
   resetView() {
     view.yaw = 0;
     view.pitch = 0;

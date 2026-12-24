@@ -39,6 +39,13 @@ python3 -m http.server 4173 --bind 127.0.0.1
 
 ![沙漠沙纹、沙砾与草地花丛近景](./preview/decor.png)
 
+## 最新调整（新增兰州牛肉面地标 + BGM 循环播放）
+
+- **兰州牛肉面地标**：`src/landmarks.js` 新增 `lanzhou-beef-noodle`（名称「兰州牛肉面」，`zone: grass`，模型 `模型/兰州牛肉面.glb`），落位 `direction: [0.59644, -0.56931, -0.56582]`——即图二截图视角下屏幕正中央的大片空草地，按截图地标位置反投影并避开树、石径、河道与其他地标。`scale: 0.5`（成品高 0.450、宽 0.394、深 0.365，与现有 0.43–0.55 倍地标一致），`yawDeg: 18`，`maxTriangles: 14000`（原始 499,650 三角面 → 13,998）。模型为单网格带 4096 贴图的青花碗牛肉面 + 筷子和圆形木托，沿用既有 `scene` 加载 / Meshopt 简化路径；因碗底自带木托，加 `foundationScale: 0.52` 把同色地基裙边收小到略宽于木托，避免近景出现大片浅色圆斑。
+- **图文详情**：`src/landmark-content.js` 新增 `lanzhou-beef-noodle`，正文取自《甘肃景点介绍.docx》第 14 节「兰州牛肉面」，配图新增 `图片/景点/兰州牛肉面.jpg`（由用户提供的 `兰州牛肉面.png` 等比缩至 840×1100 JPG，原 PNG 保留），点击碗后同样走「上方 → 放大 → 绕到正面」镜头并弹出图文详情面板。
+- **BGM 循环播放**：`<audio loop>` 与 `src/bgm.js` 的 `audioEl.loop = true` 保持循环，另加 `ended` 事件兜底（若个别浏览器在曲末触发 `ended`，自动把 `currentTime` 归零并续播）；`getBgmState()` 增加 `loop` 字段。
+- **验证**：无头 Edge 禁用缓存重载，`landmarks` 15/15 全部来自真实 GLB、0 错误、0 占位；牛肉面 `desertMask = 0`、`riverEdgeGap = 0.943`、`treeClearance = 0.065`、`footprintAngle = 0.098`，与最近地标崆峒山道观净距 0.354 rad；桌面 1090×1124 下用 `setPlanetQuaternion` 复现图二视角，牛肉面正好落在截图中央空草地，真实鼠标点击屏幕中心成功命中并打开详情（标题「兰州牛肉面」、156 字简介、配图 840×1100 加载完成）；390×844 移动端聚焦后面板位于底部且不溢出、配图正常；BGM 播放中把进度拖到距结尾 0.35 秒，1.6 秒后 `currentTime` 从 0.44 续到 2.04、`paused = false`、`loop = true`，确认循环生效。
+
 ## 最新调整（星球飞鸟群 + 背景音乐）
 
 - **飞鸟群**：`src/main.js` 里用 3 个对象池槽位实现 `bird-flock-0..2`，每群 6–9 只深蓝黑剪影小鸟（锥形身体 + 两片后掠翼，`ShapeGeometry` 翅膀随 `sin` 相位扇动，整群带轻微上下起伏与 Z 向倾角）。鸟群随机在星球前方（`z ≈ +4.8..7.2`）或后方（`z ≈ -5.0..-8.4`）横穿画面，按当前相机距离与 FOV 计算屏外起点 / 终点，保持松散 V 字队形；开局约 1.5 秒出现第一群，之后每 5.5–11 秒随机生成，最多同时 2 群；镜头聚焦建筑（相机距离 ≤ 8.5）时暂停生成新群，避免遮挡建筑特写。`window.__planetDebug.getBirdFlocksState()` / `spawnBirdFlock({ behind, direction, progress, y, duration })` 可查看与强制生成。
@@ -281,12 +288,13 @@ python3 -m http.server 4173 --bind 127.0.0.1
 | [`src/main.js`](./src/main.js) | 天空球、星空、分层云、荒漠着色、黄河、植被、四季、飞鸟群、自由旋转与视差交互 |
 | [`src/landmarks.js`](./src/landmarks.js) | 地标配置表、异步 GLB 加载、Box3 归一化 / 落位 / 朝向、合并简化、共享几何 cloneOf、占位兜底与射线拾取 `pick()` |
 | [`src/landmark-detail.js`](./src/landmark-detail.js) | 点击地标后的射线拾取、相机平滑聚焦正面与侧边详情面板开合 |
-| [`src/landmark-content.js`](./src/landmark-content.js) | 14 个地标的图文详情配置（由《甘肃景点介绍.docx》整理，图片走 `图片/景点/` 相对路径） |
+| [`src/landmark-content.js`](./src/landmark-content.js) | 15 个地标的图文详情配置（由《甘肃景点介绍.docx》整理，图片走 `图片/景点/` 相对路径） |
 | [`src/bgm.js`](./src/bgm.js) | 背景音乐控制器：自动播放尝试、手势解锁、淡入淡出、循环与喇叭按钮状态 |
 | [`音频/`](./音频) | 背景音乐《Minecraft Calm 1- Main Theme》试听片段 `minecraft-calm-1.m4a` |
 | [`src/terrain.js`](./src/terrain.js) | 噪声、地形高度、闭合黄河与单块 30% 荒漠场 |
 | [`src/character.js`](./src/character.js) | 小人 / 红旗 GLB 加载、球面导航、虚线、光圈与程序化行走 |
-| [`模型/`](./模型) | 小人、红旗 GLB 与 12 个地标建筑 GLB（含白塔山、崆峒山道观、庆阳环州故城） |
+| [`模型/`](./模型) | 小人、红旗 GLB 与 15 个地标条目对应的模型 GLB（含白塔山、崆峒山道观、庆阳环州故城、兰州牛肉面） |
+| [`图片/景点/`](./图片/景点) | 15 个地标的详情页配图（`兰州牛肉面.png` 为用户原图，页面使用等比压缩的 `兰州牛肉面.jpg`） |
 | [`vendor/`](./vendor) | Three.js r180 本地模块、GLTFLoader 与 meshoptimizer |
 | [`preview.command`](./preview.command) | macOS 双击启动预览 |
 | [`查看版本.command`](./查看版本.command) | macOS 双击查看每一个 Git 版本（详见下方「版本管理」） |

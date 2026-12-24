@@ -167,6 +167,14 @@ export function createBgm({
     }
   });
 
+  // 循环播放兜底：正常情况下 <audio loop> 会自动回到开头；
+  // 个别浏览器或系统省电策略下会在曲末触发 ended，这里手动从头续播。
+  audioEl.addEventListener('ended', () => {
+    if (!enabled) return;
+    audioEl.currentTime = 0;
+    attemptPlay();
+  });
+
   audioEl.addEventListener('error', () => {
     audible = false;
     syncUI();
@@ -188,6 +196,7 @@ export function createBgm({
         enabled,
         audible,
         paused: audioEl.paused,
+        loop: audioEl.loop,
         volume: Number(audioEl.volume.toFixed(3)),
         currentTime: Number((audioEl.currentTime || 0).toFixed(2)),
         duration: Number.isFinite(audioEl.duration) ? Number(audioEl.duration.toFixed(2)) : 0,

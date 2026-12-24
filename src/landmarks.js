@@ -180,6 +180,19 @@ export const LANDMARK_CONFIG = [
     maxTriangles: 16000,
     note: '本轮新增：最新截图下方黑圈内的无树草地；为避让树间距略缩',
   },
+  {
+    id: 'lanzhou-beef-noodle',
+    name: '兰州牛肉面',
+    zone: 'grass',
+    model: '模型/兰州牛肉面.glb',
+    // 图二截图视角下屏幕中央的大片空草地（反投影后取离树 / 石径 / 地标最近的空位）。
+    direction: [0.59644, -0.56931, -0.56582],
+    scale: 0.5,
+    yawDeg: 18,
+    foundationScale: 0.52, // 碗底自带圆形木托，地基裙边收小到略宽于木托，避免近景出现大片浅色圆斑
+    maxTriangles: 14000,
+    note: '图二中央空草地：desertMask=0，离河 0.94 rad，四周无树遮挡、不压石径',
+  },
 ];
 
 // 把详情页图文内容并入地标配置（description / image 供点击建筑后的侧边面板读取）。
@@ -610,7 +623,11 @@ export function createLandmarks({
       } catch (error) {
         console.warn(`地标地基取色失败：${spec.name}`, error);
       }
-      const foundation = buildFoundation(spec, footprintRadius, groundColor);
+      const foundation = buildFoundation(
+        spec,
+        footprintRadius * (spec.foundationScale ?? 1),
+        groundColor,
+      );
       foundation.position.copy(object.position);
       foundation.quaternion.copy(object.quaternion);
       foundation.userData.foundationOf = spec.id;
