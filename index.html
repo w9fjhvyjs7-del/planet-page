@@ -1,0 +1,195 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="utf-8" />
+    <meta
+      name="viewport"
+      content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover"
+    />
+    <meta name="theme-color" content="#a9d7f3" />
+    <meta name="color-scheme" content="light" />
+    <title>微光星球 · 如意甘肃｜可交互的 3D 陇原文旅星球</title>
+    <meta
+      name="description"
+      content="微光星球 · 如意甘肃：一颗可以拖动、可以漫步的 3D 卡通星球，收录中山桥、莫高窟、鸣沙山月牙泉、嘉峪关、张掖七彩丹霞、扎尕那等 15 处甘肃地标，支持四季切换、地标聚焦讲解与主题导览。"
+    />
+    <link rel="icon" type="image/svg+xml" href="./favicon.svg" />
+    <link rel="stylesheet" href="./styles.css" />
+  </head>
+  <body>
+    <main class="stage">
+      <canvas
+        id="scene"
+        tabindex="0"
+        role="img"
+        aria-label="一颗被云朵环绕的卡通自然星球：鲜绿陆地与一整片连续荒漠、一条金黄色的蜿蜒河流，以及沿地表生长的圆冠树、松树和细长树。拖动可以平滑移动视角，滚轮或双指可缩放。点击地表，戴浅色棒球帽、穿蓝色背带裤的小人会沿球面走向红旗。"
+      ></canvas>
+      <header class="brand" id="brand" aria-label="作品名称">
+        <p class="brand__kicker">甘肃农业大学 · 数字文化设计</p>
+        <h1 class="brand__title">微光星球<span>·</span>如意甘肃</h1>
+        <p class="brand__subtitle">一颗可以拖动、可以漫步的陇原星球</p>
+      </header>
+      <div class="season-bar" role="group" aria-label="四季切换">
+        <div class="season-bar__group" role="group" aria-label="选择季节">
+          <button type="button" class="season-chip" data-season="spring" aria-pressed="false" title="春天：新绿、花开、花瓣飘落">春</button>
+          <button type="button" class="season-chip" data-season="summer" aria-pressed="false" title="夏天：浓绿、日光、草木繁盛">夏</button>
+          <button type="button" class="season-chip" data-season="autumn" aria-pressed="false" title="秋天：金叶、暖阳、落叶纷飞">秋</button>
+          <button type="button" class="season-chip" data-season="winter" aria-pressed="false" title="冬天：白雪、冰河、枝头覆雪">冬</button>
+        </div>
+        <button
+          type="button"
+          class="season-chip season-chip--auto"
+          data-season-auto
+          aria-pressed="false"
+          title="每 12 秒自动切换到下一个季节"
+        >
+          自动
+        </button>
+      </div>
+      <button
+        type="button"
+        class="bgm-toggle is-muted"
+        id="bgm-toggle"
+        data-bgm-toggle
+        aria-pressed="false"
+        aria-label="开启背景音乐"
+        title="开启背景音乐"
+      >
+        <svg class="bgm-toggle__icon bgm-toggle__icon--on" viewBox="0 0 24 24" aria-hidden="true" focusable="false">
+          <path
+            d="M4 9.4h3.1L12 5.8v12.4l-4.9-3.6H4a.8.8 0 0 1-.8-.8v-3.6c0-.44.36-.8.8-.8z"
+            fill="currentColor"
+          />
+          <path
+            d="M15.1 8.7a4.8 4.8 0 0 1 0 6.6M17.7 6.2a8.4 8.4 0 0 1 0 11.6"
+            fill="none"
+            stroke="currentColor"
+            stroke-width="1.7"
+            stroke-linecap="round"
+          />
+        </svg>
+        <svg class="bgm-toggle__icon bgm-toggle__icon--off" viewBox="0 0 24 24" aria-hidden="true" focusable="false">
+          <path
+            d="M4 9.4h3.1L12 5.8v12.4l-4.9-3.6H4a.8.8 0 0 1-.8-.8v-3.6c0-.44.36-.8.8-.8z"
+            fill="currentColor"
+          />
+          <path
+            d="M4.4 4.4 19.6 19.6"
+            fill="none"
+            stroke="currentColor"
+            stroke-width="1.8"
+            stroke-linecap="round"
+          />
+        </svg>
+      </button>
+      <p class="bgm-credit" id="bgm-credit" aria-label="背景音乐名称与来源">
+        <span class="bgm-credit__note" aria-hidden="true">♪</span>
+        <span class="bgm-credit__name">Minecraft Calm 1</span>
+        <span class="bgm-credit__meta">C418 · 来源：汽水音乐</span>
+      </p>
+      <aside
+        class="landmark-panel"
+        id="landmark-panel"
+        aria-hidden="true"
+        aria-label="地标详情"
+        inert
+      >
+        <button
+          type="button"
+          class="landmark-panel__close"
+          data-landmark-close
+          aria-label="关闭详情"
+        >
+          ×
+        </button>
+        <div class="landmark-panel__media">
+          <img class="landmark-panel__image" data-landmark-image alt="" hidden />
+          <div class="landmark-panel__image-placeholder" data-landmark-image-placeholder>
+            <span>图片待补充</span>
+          </div>
+        </div>
+        <div class="landmark-panel__content">
+          <div class="landmark-panel__meta">
+            <div class="landmark-panel__tags" data-landmark-tags></div>
+            <span class="landmark-panel__counter" data-landmark-counter></span>
+          </div>
+          <h2 class="landmark-panel__title" data-landmark-title></h2>
+          <ul class="landmark-panel__highlights" data-landmark-highlights></ul>
+          <p class="landmark-panel__desc is-placeholder" data-landmark-desc>
+            简介内容待补充
+          </p>
+          <div class="landmark-panel__nav">
+            <button type="button" class="landmark-panel__nav-btn" data-landmark-prev>← 上一处</button>
+            <button type="button" class="landmark-panel__nav-btn" data-landmark-next>下一处 →</button>
+          </div>
+        </div>
+      </aside>
+      <section class="guide-card is-hidden" id="guide-card" aria-label="操作引导">
+        <button type="button" class="guide-card__close" data-guide-close aria-label="收起操作引导">×</button>
+        <p class="guide-card__eyebrow">HOW TO EXPLORE</p>
+        <h2 class="guide-card__title">欢迎登上微光星球</h2>
+        <p class="guide-card__intro">拖动看看这颗星球，点一点地标，让镜头带你到它面前。</p>
+        <ul class="guide-card__list">
+          <li><b>01</b><span><strong>拖动旋转</strong><small>鼠标或单指拖动，环绕星球</small></span></li>
+          <li><b>02</b><span><strong>缩放远近</strong><small>滚轮或双指捏合，拉近看细节</small></span></li>
+          <li><b>03</b><span><strong>点击地标</strong><small>镜头飞到建筑正面，弹出图文详情</small></span></li>
+          <li><b>04</b><span><strong>漫步星球</strong><small>点击地表，小人在球面出发前行</small></span></li>
+        </ul>
+        <button type="button" class="guide-card__action" data-guide-close>开始探索</button>
+      </section>
+      <div class="explore-dock" hidden>
+        <button
+          type="button"
+          class="explore-dock__btn"
+          id="open-explore"
+          aria-controls="explore-panel"
+          aria-expanded="false"
+        >
+          <svg viewBox="0 0 24 24" aria-hidden="true" focusable="false">
+            <path d="M4 6.5 9.3 4l5.4 2.5L20 4v13.5L14.7 20l-5.4-2.5L4 20V6.5Z" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round" />
+            <path d="M9.3 4v13.5M14.7 6.5V20" fill="none" stroke="currentColor" stroke-width="1.5" />
+          </svg>
+          <span>地标图鉴</span>
+          <em>导览</em>
+        </button>
+      </div>
+      <aside
+        class="explore-panel"
+        id="explore-panel"
+        aria-hidden="true"
+        aria-label="地标图鉴与主题导览"
+        inert
+      >
+        <button type="button" class="explore-panel__close" id="close-explore" aria-label="关闭地标图鉴">×</button>
+        <header class="explore-panel__header">
+          <p class="explore-panel__eyebrow">EXPLORE GANSU</p>
+          <h2>地标图鉴</h2>
+          <p>15 处地标 · 3 条主题导览路线。点击任意名称，镜头会飞到它面前。</p>
+        </header>
+        <div class="explore-panel__body">
+          <section class="explore-section" aria-labelledby="route-heading">
+            <h3 id="route-heading">主题导览</h3>
+            <div class="route-list" id="route-list"></div>
+          </section>
+          <section class="explore-section" aria-labelledby="catalog-heading">
+            <h3 id="catalog-heading">全部地标 <small>15 处 · 含 3 处防沙田字格</small></h3>
+            <div class="explore-grid" id="explore-grid"></div>
+          </section>
+        </div>
+      </aside>
+      <div class="boot-screen" id="boot-screen" role="status" aria-live="polite">
+        <div class="boot-screen__orb" aria-hidden="true"></div>
+        <p class="boot-screen__brand">微光星球</p>
+        <p class="boot-screen__hint">正在点亮草地与云朵</p>
+      </div>
+      <div class="load-progress" id="load-progress" role="status" aria-live="polite" hidden>
+        <span class="load-progress__label" id="load-progress-label">地标加载中</span>
+        <span class="load-progress__track" aria-hidden="true"><i class="load-progress__fill" id="load-progress-fill"></i></span>
+        <span class="load-progress__count" id="load-progress-count">0 / 15</span>
+      </div>
+      <noscript>需要启用 JavaScript 才能显示 3D 自然星球。</noscript>
+    </main>
+    <audio id="bgm-audio" src="./音频/minecraft-calm-1.m4a" loop preload="auto"></audio>
+    <script type="module" src="./src/main.js"></script>
+  </body>
+</html>
