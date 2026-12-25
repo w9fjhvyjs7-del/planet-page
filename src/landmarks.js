@@ -195,12 +195,14 @@ export const LANDMARK_CONFIG = [
   },
 ];
 
-// 把详情页图文内容并入地标配置（description / image 供点击建筑后的侧边面板读取）。
+// 把详情页图文内容并入地标配置（description / image / tags / highlights 供点击建筑后的侧边面板读取）。
 for (const spec of LANDMARK_CONFIG) {
   const content = LANDMARK_CONTENT[spec.id];
   if (!content) continue;
   if (!spec.description) spec.description = content.description;
   if (!spec.image) spec.image = content.image;
+  if (!spec.tags) spec.tags = content.tags || [];
+  if (!spec.highlights) spec.highlights = content.highlights || [];
 }
 
 export const LANDMARK_QUALITY = {
@@ -681,6 +683,8 @@ export function createLandmarks({
       zone: spec.zone,
       description: spec.description || '',
       image: spec.image || '',
+      tags: Array.isArray(spec.tags) ? spec.tags.slice() : [],
+      highlights: Array.isArray(spec.highlights) ? spec.highlights.slice() : [],
       source: info.source,
       model: spec.model,
       pendingModel: Boolean(spec.pendingModel),

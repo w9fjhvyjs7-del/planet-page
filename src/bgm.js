@@ -54,12 +54,11 @@ export function createBgm({
     buttonEl.classList.toggle('is-muted', !playing);
     buttonEl.setAttribute('aria-pressed', playing ? 'true' : 'false');
     const label = playing
-      ? '关闭背景音乐'
-      : enabled
-        ? '开启背景音乐'
-        : '开启背景音乐';
+      ? '关闭背景音乐（Minecraft Calm 1）'
+      : '开启背景音乐（Minecraft Calm 1）';
     buttonEl.setAttribute('aria-label', label);
-    buttonEl.title = playing ? '关闭背景音乐（Minecraft Calm 1）' : '开启背景音乐';
+    const attribution = 'Minecraft Calm 1 · C418 · 来源：汽水音乐';
+    buttonEl.title = `${playing ? '关闭' : '开启'}背景音乐（${attribution}）`;
     buttonEl.dataset.bgmState = playing ? 'playing' : enabled ? 'waiting' : 'muted';
   }
 

@@ -58,7 +58,7 @@ const TUNING = {
   cloudOutsideCounts: { far: 2, mid: 2, near: 2 }, // 镜头外上方、下方各增加的云数
   cloudSpread: { far: 1.16, mid: 1.0 }, // 云层横向分布范围倍率
   cloudViewTilt: { far: 0.462, mid: 0.748, near: 1.045 }, // 上下观察云朵的俯仰角倍率（上一版 +10%）
-  cameraDistanceScale: 2.2218, // 随星球一起再拉远 40%，初始画面的星球占比与上一版一致
+  cameraDistanceScale: 1.68, // 首屏星球放大到约 68% 屏高（竖屏再近一点，约占 72% 屏宽），更有主体感
   planetSizeScale: 1.54, // 在上一版 1.1 基础上再放大 40%
   cloudDepthScale: 1.68, // 1.4 × 1.2：同步放大间距，再额外留出防穿模的余量
   nearCloudForward: 0.8, // 近景云再向观察者方向挪远，给放大后的星球留出间隙
@@ -227,11 +227,15 @@ function randRange(min, max) {
 }
 
 function computeBaseDistance(aspect) {
+  // 竖屏（手机）下让星球再靠近约 8%，避免左右留白过多显得主体太小。
+  const portraitBoost = aspect < 0.85 ? 0.92 : 1;
   return (
     Math.max(
       (PLANET_RADIUS * FIT_Y) / TAN_HALF_FOV,
       (PLANET_RADIUS * FIT_X) / (TAN_HALF_FOV * aspect),
-    ) * TUNING.cameraDistanceScale
+    ) *
+    TUNING.cameraDistanceScale *
+    portraitBoost
   );
 }
 
@@ -4030,7 +4034,9 @@ const landmarkDetail = createLandmarkDetail({
   onViewUpdate(eye, center, focusRadius, active) {
     updateViewOcclusion(eye, center, focusRadius, active);
   },
-  onEngage() {
+  onEngage(entry) {
+    dismissGuide();
+    if (entry?.id) syncActiveLandmark(entry.id);
     state.velX = 0;
     state.velY = 0;
     state.dragging = false;
@@ -4042,6 +4048,222 @@ const landmarkDetail = createLandmarkDetail({
     canvas.classList.remove('is-dragging');
   },
 });
+
+/* ================================================================== */
+/* 首屏引导、地标图鉴与主题导览                                          */
+/* ================================================================== */
+
+const guideCardEl = document.getElementById('guide-card');
+const exploreDockEl = document.querySelector('.explore-dock');
+const explorePanelEl = document.getElementById('explore-panel');
+const openExploreButton = document.getElementById('open-explore');
+const closeExploreButton = document.getElementById('close-explore');
+const routeListEl = document.getElementById('route-list');
+const exploreGridEl = document.getElementById('explore-grid');
+
+const ZONE_LABELS = {
+  river: '黄河之滨',
+  desert: '大漠丝路',
+  'desert-edge': '沙海绿洲',
+  grass: '草原陇地',
+};
+
+const TOUR_ROUTES = [
+  {
+    id: 'yellow-river',
+    name: '黄河风情线',
+    desc: '从“天下黄河第一桥”出发，沿黄河母亲、白塔山走到一碗兰州牛肉面。',
+    ids: ['zhongshan-bridge', 'yellow-river-mother', 'white-pagoda-hill', 'lanzhou-beef-noodle'],
+  },
+  {
+    id: 'silk-road',
+    name: '丝路石窟线',
+    desc: '敦煌莫高窟、鸣沙山月牙泉、嘉峪关到张掖七彩丹霞，一眼千年。',
+    ids: ['mogao-caves', 'crescent-spring', 'jiayuguan-pass', 'zhangye-danxia'],
+  },
+  {
+    id: 'ethnic-culture',
+    name: '民族风情线',
+    desc: '甘南石城扎尕那、道源仙山崆峒山与陇东庆阳环州故城。',
+    ids: ['zhagana', 'kongtong-temple', 'qingyang-old-city'],
+  },
+];
+
+let guideDismissed = false;
+let guideAutoTimer = 0;
+let exploreOpen = false;
+let activeLandmarkId = null;
+
+function dismissGuide() {
+  if (guideDismissed) return;
+  guideDismissed = true;
+  if (guideAutoTimer) {
+    clearTimeout(guideAutoTimer);
+    guideAutoTimer = 0;
+  }
+  guideCardEl?.classList.add('is-hidden');
+}
+
+function showGuide() {
+  if (!guideCardEl || guideDismissed) return;
+  guideCardEl.classList.remove('is-hidden');
+  if (guideAutoTimer) clearTimeout(guideAutoTimer);
+  guideAutoTimer = window.setTimeout(dismissGuide, 26000);
+}
+
+function showExploreDock() {
+  if (!exploreDockEl) return;
+  exploreDockEl.hidden = false;
+}
+
+function setExplorePanel(open) {
+  if (!explorePanelEl) return;
+  exploreOpen = Boolean(open);
+  explorePanelEl.classList.toggle('is-open', exploreOpen);
+  explorePanelEl.setAttribute('aria-hidden', exploreOpen ? 'false' : 'true');
+  if (exploreOpen) {
+    explorePanelEl.removeAttribute('inert');
+    openExploreButton?.setAttribute('aria-expanded', 'true');
+    dismissGuide();
+  } else {
+    explorePanelEl.setAttribute('inert', '');
+    openExploreButton?.setAttribute('aria-expanded', 'false');
+  }
+}
+
+function baseLandmarkId(id) {
+  if (!id) return null;
+  const config = landmarkSystem?.config || [];
+  if (config.some((spec) => spec.id === id && !spec.cloneOf)) return id;
+  const spec = config.find((item) => item.id === id);
+  return spec?.cloneOf || id;
+}
+
+function syncActiveLandmark(id) {
+  activeLandmarkId = baseLandmarkId(id);
+  const items = explorePanelEl ? explorePanelEl.querySelectorAll('[data-explore-id]') : [];
+  for (const item of items) {
+    const active = item.dataset.exploreId === activeLandmarkId;
+    item.classList.toggle('is-active', active);
+    if (active) item.setAttribute('aria-current', 'true');
+    else item.removeAttribute('aria-current');
+  }
+}
+
+function goToLandmark(id) {
+  dismissGuide();
+  setExplorePanel(false);
+  const ok = landmarkDetail.focusById(id);
+  if (ok) syncActiveLandmark(id);
+  return ok;
+}
+
+function buildExploreContent() {
+  if (!routeListEl || !exploreGridEl) return;
+  const config = landmarkSystem?.config || [];
+  const byId = new Map(config.map((spec) => [spec.id, spec]));
+  const catalog = config.filter((spec) => !spec.cloneOf);
+
+  routeListEl.textContent = '';
+  for (const route of TOUR_ROUTES) {
+    const card = document.createElement('article');
+    card.className = 'route-card';
+    const head = document.createElement('div');
+    head.className = 'route-card__head';
+    const name = document.createElement('strong');
+    name.className = 'route-card__name';
+    name.textContent = route.name;
+    const count = document.createElement('span');
+    count.className = 'route-card__count';
+    count.textContent = `${route.ids.length} 站`;
+    head.append(name, count);
+    const desc = document.createElement('p');
+    desc.className = 'route-card__desc';
+    desc.textContent = route.desc;
+    const stops = document.createElement('div');
+    stops.className = 'route-card__stops';
+    route.ids.forEach((id, index) => {
+      const spec = byId.get(id);
+      if (!spec) return;
+      const button = document.createElement('button');
+      button.type = 'button';
+      button.className = 'route-stop';
+      button.dataset.exploreId = id;
+      const badge = document.createElement('b');
+      badge.textContent = String(index + 1);
+      const label = document.createElement('span');
+      label.textContent = spec.name;
+      button.append(badge, label);
+      button.addEventListener('click', () => goToLandmark(id));
+      stops.appendChild(button);
+    });
+    card.append(head, desc, stops);
+    routeListEl.appendChild(card);
+  }
+
+  exploreGridEl.textContent = '';
+  for (const spec of catalog) {
+    const button = document.createElement('button');
+    button.type = 'button';
+    button.className = 'explore-item';
+    button.dataset.exploreId = spec.id;
+    const title = document.createElement('strong');
+    title.textContent = spec.name;
+    const meta = document.createElement('small');
+    meta.textContent = ZONE_LABELS[spec.zone] || '如意甘肃';
+    button.append(title, meta);
+    button.addEventListener('click', () => goToLandmark(spec.id));
+    exploreGridEl.appendChild(button);
+  }
+  if (activeLandmarkId) syncActiveLandmark(activeLandmarkId);
+}
+
+function setupExploreUI() {
+  buildExploreContent();
+  if (openExploreButton) {
+    openExploreButton.addEventListener('click', (event) => {
+      event.preventDefault();
+      event.stopPropagation();
+      setExplorePanel(!exploreOpen);
+    });
+  }
+  if (closeExploreButton) {
+    closeExploreButton.addEventListener('click', (event) => {
+      event.preventDefault();
+      event.stopPropagation();
+      setExplorePanel(false);
+    });
+  }
+  const guideCloseButtons = document.querySelectorAll('[data-guide-close]');
+  for (const button of guideCloseButtons) {
+    button.addEventListener('click', (event) => {
+      event.preventDefault();
+      event.stopPropagation();
+      dismissGuide();
+    });
+  }
+  window.addEventListener(
+    'pointerdown',
+    (event) => {
+      if (!guideCardEl || guideDismissed) return;
+      if (guideCardEl.contains(event.target)) return;
+      dismissGuide();
+    },
+    { capture: true, passive: true },
+  );
+  canvas.addEventListener(
+    'pointerdown',
+    () => {
+      if (exploreOpen) setExplorePanel(false);
+    },
+    { capture: true, passive: true },
+  );
+  window.addEventListener('keydown', (event) => {
+    if (event.key === 'Escape' && exploreOpen) setExplorePanel(false);
+  });
+}
+
+setupExploreUI();
 
 function rotatePlanet(angleY, angleX) {
   planetStepY.setFromAxisAngle(Y_AXIS, angleY);
@@ -4460,6 +4682,8 @@ function startDeferredAssets() {
         loaded: stateAfterLoad.loaded,
         total: stateAfterLoad.total,
       });
+      showExploreDock();
+      setTimeout(showGuide, reduceMotion ? 0 : 480);
       if (!loadProgress) return;
       loadProgress.classList.add('is-done');
       setTimeout(() => {
@@ -4468,6 +4692,8 @@ function startDeferredAssets() {
     })
     .catch((error) => {
       console.error('地标延后加载失败：', error);
+      showExploreDock();
+      showGuide();
       if (loadProgress) loadProgress.hidden = true;
     });
 }
@@ -4861,11 +5087,15 @@ function seasonHash01(n) {
 }
 
 function resolveSeasonByMonth() {
-  const month = new Date().getMonth() + 1;
-  if (month >= 3 && month <= 5) return 'spring';
-  if (month >= 6 && month <= 8) return 'summer';
-  if (month >= 9 && month <= 11) return 'autumn';
-  return 'winter';
+  // 参赛展示默认落在草木最繁盛的夏天，让首屏色彩更饱满；
+  // 仍可通过 ?season=spring|summer|autumn|winter 指定初始季节。
+  try {
+    const requested = new URLSearchParams(window.location.search).get('season');
+    if (requested && SEASON_PRESETS[requested]) return requested;
+  } catch {
+    // 忽略异常 URL 参数
+  }
+  return 'summer';
 }
 
 /* ---- 树木 / 草地 / 花朵的季节颜色与形态（只预计算一次） ---- */
@@ -5278,13 +5508,15 @@ function installLandmarksSeasonSnowOnce() {
       if (material.userData?.seasonSnowInstalled) continue;
       if (isFoundation) {
         const isDesertZone = foundationZone === 'desert' || foundationZone === 'desert-edge';
-        installSeasonSnow(material, isDesertZone ? 0.6 : 0.84, {
-          topStart: -2.0,
-          topEnd: -1.2,
+        // 降低冬季地基最大积雪强度，保留一圈薄雪质感，不再像一块突兀的白色圆盘。
+        installSeasonSnow(material, isDesertZone ? 0.28 : 0.42, {
+          topStart: -2.2,
+          topEnd: -1.25,
           groundTint: !isDesertZone,
         });
       } else {
-        installSeasonSnow(material, 0.9);
+        // 地标屋顶保留白雪，但比地基稍轻，避免冬日模型整体发白。
+        installSeasonSnow(material, 0.76);
       }
       landmarkSnowMaterials.add(material);
     }
@@ -5936,7 +6168,54 @@ const debug = {
     return Boolean(visible);
   },
   focusLandmark(id) {
+    if (exploreOpen) setExplorePanel(false);
     return landmarkDetail.focusById(id);
+  },
+  snapLandmarkFocus() {
+    return landmarkDetail.snapToFront();
+  },
+  getLandmarkBoundsInfo(id) {
+    const object = landmarkSystem.getObject(id);
+    if (!object) return null;
+    scene.updateMatrixWorld(true);
+    const meshes = [];
+    object.traverse((child) => {
+      if (!child.isMesh || !child.geometry) return;
+      if (!child.geometry.boundingBox) child.geometry.computeBoundingBox();
+      const box = child.geometry.boundingBox.clone().applyMatrix4(child.matrixWorld);
+      const size = box.getSize(new THREE.Vector3());
+      const center = box.getCenter(new THREE.Vector3());
+      const mat = Array.isArray(child.material) ? child.material[0] : child.material;
+      meshes.push({
+        name: child.name || '(noname)',
+        parent: child.parent?.name || '',
+        visible: child.visible,
+        materialVisible: mat?.visible,
+        transparent: Boolean(mat?.transparent),
+        opacity: mat?.opacity,
+        size: size.toArray().map((v) => +v.toFixed(3)),
+        center: center.toArray().map((v) => +v.toFixed(3)),
+        minY: +box.min.y.toFixed(3),
+        maxY: +box.max.y.toFixed(3),
+      });
+    });
+    meshes.sort((a, b) => (b.size[0] * b.size[1] * b.size[2]) - (a.size[0] * a.size[1] * a.size[2]));
+    return { count: meshes.length, meshes: meshes.slice(0, 12) };
+  },
+  getLandmarkScreenPosition(id) {
+    const object = landmarkSystem.getObject(id);
+    if (!object) return null;
+    scene.updateMatrixWorld(true);
+    const box = new THREE.Box3().setFromObject(object);
+    if (box.isEmpty()) return null;
+    const center = box.getCenter(new THREE.Vector3()).project(camera);
+    const x = (center.x * 0.5 + 0.5) * viewportWidth;
+    const y = (-center.y * 0.5 + 0.5) * viewportHeight;
+    return {
+      x: Number(x.toFixed(1)),
+      y: Number(y.toFixed(1)),
+      onScreen: center.z < 1 && x >= 0 && x <= viewportWidth && y >= 0 && y <= viewportHeight,
+    };
   },
   orbitLandmark(dx, dy) {
     return landmarkDetail.dragOrbit(Number(dx) || 0, Number(dy) || 0);
